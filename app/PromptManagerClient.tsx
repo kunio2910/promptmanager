@@ -37,6 +37,7 @@ import {
 type Screen = "create" | "library" | "json" | "settings";
 type SettingsTab = "options" | "fields";
 type PromptCategory = "character" | "scenery" | "action" | "animal";
+type MediaType = "image" | "video";
 
 function readStoredScreen(): Screen {
   // Read navigation state before the first client render so refresh keeps the active screen.
@@ -107,10 +108,15 @@ type PromptRecord = {
   title: string;
   subject: string;
   topic: string;
+  category?: PromptCategory;
+  mediaType?: MediaType;
   style: string;
   ratio: string;
   created: string;
   description: string;
+  prompt?: string;
+  negativePrompt?: string;
+  parameters?: Record<string, string | number>;
   imageUrl?: string;
   imageUrls?: Partial<Record<PromptCategory, string>>;
   data: Record<string, string>;
@@ -152,6 +158,28 @@ function formWithPromptImages(prompt: PromptRecord): Record<string, string> {
   return { ...prompt.data, image_url_character: imageUrls.character, image_url_scenery: imageUrls.scenery, image_url_action: imageUrls.action, image_url_animal: imageUrls.animal };
 }
 
+const categoryKeys = (category: PromptCategory | "all") => {
+  const keys = groups.filter((group) => category === "all" || (group.category || "character") === category).flatMap((group) => group.fields.map((field) => field.key));
+  return [...new Set([...keys, ...(category === "all" ? ["image_url_character", "image_url_scenery", "image_url_action", "image_url_animal"] : [`image_url_${category}`])])];
+};
+
+function categoryForm(form: Record<string, string>, category: PromptCategory): Record<string, string> {
+  return Object.fromEntries(categoryKeys(category).filter((key) => form[key] !== undefined).map((key) => [key, form[key] || ""]));
+}
+
+function mediaTypeFor(form: Record<string, string>, category: PromptCategory): MediaType {
+  const value = form[`${category}_media_type`] || form.media_type || "";
+  return value.toLowerCase().includes("video") || value.toLowerCase().includes("clip") ? "video" : "image";
+}
+
+function ratioFor(form: Record<string, string>, category: PromptCategory): string {
+  return category === "animal" ? form.animal_aspect_ratio || "" : category === "scenery" ? form.scenery_ratio || "" : form.aspect_ratio || form.action_aspect_ratio || "";
+}
+
+function negativePromptFor(form: Record<string, string>, category: PromptCategory): string {
+  return category === "animal" ? form.animal_negative || "" : category === "scenery" ? form.scenery_negative || "" : category === "action" ? form.action_negative || "" : form.negative || "";
+}
+
 function normalizePromptRecord(value: Partial<PromptRecord> & { id?: string | number; data?: Record<string, string> }): PromptRecord {
   const imageUrls = promptImagesFromRecord(value);
   return {
@@ -159,10 +187,15 @@ function normalizePromptRecord(value: Partial<PromptRecord> & { id?: string | nu
     title: value.title || "Prompt mới",
     subject: value.subject || "Chưa đặt tên",
     topic: value.topic || "Nhân vật",
+    category: value.category || (value.topic?.includes("động vật") ? "animal" : value.topic?.includes("cảnh") ? "scenery" : value.topic?.includes("hành") ? "action" : "character"),
+    mediaType: value.mediaType || "image",
     style: value.style || "Realistic",
     ratio: value.ratio || "16:9",
     created: value.created || new Date().toLocaleString("vi-VN"),
     description: value.description || "",
+    prompt: value.prompt || value.description || "",
+    negativePrompt: value.negativePrompt || "",
+    parameters: value.parameters || {},
     imageUrl: value.imageUrl || imageUrls.character,
     imageUrls,
     data: value.data || {},
@@ -431,6 +464,7 @@ const groups: Group[] = [
     fields: [
       { key: "scenery_extra", label: "Yếu tố bổ sung", type: "text" },
       { key: "scenery_note", label: "Ghi chú (tùy chọn)", type: "text" },
+      { key: "scenery_negative", label: "Negative prompt", type: "text" },
     ],
   },
   {
@@ -534,6 +568,31 @@ const groups: Group[] = [
     fields: [
       { key: "action_lighting", label: "Yếu tố bổ sung", type: "text" },
       { key: "action_note", label: "Ghi chú (tùy chọn)", type: "text" },
+    ],
+  },
+  {
+    key: "action_output",
+    category: "action",
+    number: 9,
+    label: "Đầu ra ảnh / video",
+    shortLabel: "Đầu ra",
+    icon: "camera",
+    fields: [
+      { key: "action_subject", label: "Chủ thể chính", type: "text", required: true },
+      { key: "action_scene", label: "Bối cảnh", type: "text", required: true },
+      { key: "action_media_type", label: "Loại đầu ra", type: "select", options: ["Image", "Video"] },
+      { key: "action_duration", label: "Thời lượng (giây)", type: "text" },
+      { key: "action_fps", label: "FPS", type: "text" },
+      { key: "action_resolution", label: "Độ phân giải", type: "text" },
+      { key: "action_aspect_ratio", label: "Tỷ lệ khung hình", type: "select", options: ["16:9", "9:16", "1:1", "4:3"] },
+      { key: "action_camera_motion", label: "Chuyển động camera", type: "text" },
+      { key: "action_subject_motion", label: "Chuyển động chủ thể", type: "text" },
+      { key: "action_environment_motion", label: "Chuyển động môi trường", type: "text" },
+      { key: "action_start_frame", label: "Khung hình đầu", type: "text" },
+      { key: "action_end_frame", label: "Khung hình cuối", type: "text" },
+      { key: "action_continuity", label: "Khóa liên tục / nhận dạng", type: "text" },
+      { key: "action_negative", label: "Negative prompt", type: "text" },
+      { key: "action_seed", label: "Seed (tùy chọn)", type: "text" },
     ],
   },
 ];
@@ -1072,99 +1131,134 @@ function GroupForm({ group, form, onUpdate, settingsOptions }: { group: Group; f
   );
 }
 
+const cleanText = (value: unknown) => typeof value === "string" ? value.trim() : "";
+const section = (label: string, values: unknown[]) => {
+  const parts = values.map(cleanText).filter(Boolean);
+  return parts.length ? `${label}: ${parts.join(", ")}.` : "";
+};
+
 function makePrompt(form: Record<string, string>, category: PromptCategory | "all" = "all") {
-  if (category === "all") return [makePrompt(form, "character"), makePrompt(form, "scenery"), makePrompt(form, "action"), makePrompt(form, "animal")].join(" ");
+  if (category === "all") return ["character", "scenery", "action", "animal"].map((item) => makePrompt(form, item as PromptCategory)).filter(Boolean).join(" ");
 
   if (category === "character") {
-    const character = `Character: ${form.name || "a character"}, ${form.age || "young"}, ${form.gender || "unspecified"}; ${form.appearance || "distinctive appearance"}, ${form.expression || "expressive mood"}, ${form.pose || "natural pose"}. ${form.hair_style || form.hair || "distinctive hair"}, ${form.eye_color || form.eyes || "expressive eyes"}, ${form.skin_tone || "natural skin"}.`;
-    const clothing = `Clothing: ${form.outfit || "detailed clothing"} in ${form.color || "natural colors"}, ${form.clothing_material || "authentic materials"}, ${form.clothing_condition || "well cared for"}; ${form.outerwear || "layered outerwear"}, ${form.footwear || "practical footwear"}, ${form.accessories || "subtle accessories"}.`;
-    const prop = form.item || form.description || form.secondary_item ? `Prop: ${form.item || "a meaningful prop"}${form.secondary_item ? `, with ${form.secondary_item}` : ""}. ${form.description || form.details || "Visible handcrafted details"}.` : "";
-    const camera = `Camera: ${form.shot || "Medium shot"}, ${form.angle || "eye level"}, ${form.aspect_ratio || "16:9"}, ${form.motion || "static"}, ${form.depth_of_field || "shallow depth of field"}, ${form.focus || "clear subject focus"}, ${form.composition || "balanced composition"}.`;
-    const lighting = `Lighting: ${form.type || "soft light"}, ${form.direction || "directional lighting"}, ${form.intensity || "moderate intensity"}, ${form.source || "natural source"}, ${form.temperature || "warm color temperature"}, ${form.contrast || "balanced contrast"}.`;
-    const style = `Style: ${form.style || "cinematic style"}, ${form.reference || "cinematic reference"}, ${form.rendering || "detailed rendering"}, ${form.texture || "rich textures"}, ${form.mood || "evocative mood"}.`;
-    const quality = `Quality: ${form.detail || "high detail"}, ${form.resolution || "8K"}, ${form.quality || "high quality"}, ${form.sharpness || "sharp focus"}, ${form.hdr || "high dynamic range"}, ${form.render_engine || "advanced rendering"}.${form.negative ? ` Avoid ${form.negative}.` : ""} ${form.guidance || ""}`;
-    return `${character} ${clothing} ${prop} ${camera} ${lighting} ${style} ${quality}`.trim();
+    return [
+      section("Character", [form.name, form.age, form.gender, form.appearance, form.expression, form.pose, form.ethnicity, form.profession, form.role]),
+      section("Appearance", [form.hair_style || form.hair, form.hair_color, form.eye_color || form.eyes, form.skin_tone, form.distinctive_features]),
+      section("Clothing", [form.outfit, form.color, form.clothing_material, form.clothing_condition, form.outerwear, form.footwear, form.headwear, form.gloves, form.jewelry, form.accessories]),
+      section("Prop", [form.item, form.description, form.secondary_item, form.weapon_material, form.weapon_condition, form.details, form.count]),
+      section("Camera", [form.shot, form.angle, form.aspect_ratio, form.motion, form.depth_of_field, form.focus, form.composition]),
+      section("Lighting", [form.type, form.direction, form.intensity, form.source, form.temperature, form.contrast]),
+      section("Style", [form.style, form.reference, form.rendering, form.texture, form.mood]),
+      section("Quality", [form.detail, form.resolution, form.quality, form.sharpness, form.hdr, form.render_engine, form.guidance]),
+      form.negative ? `Negative prompt: ${form.negative}.` : "",
+    ].filter(Boolean).join(" ");
   }
 
   if (category === "animal") {
-    const subject = `Animal: ${form.animal_species || "a wild animal"}, ${form.animal_breed || "distinctive breed"}, ${form.animal_age || "adult"}, ${form.animal_sex || "unspecified"}${form.animal_name ? `, named ${form.animal_name}` : ""}.`;
-    const appearance = `Appearance: ${form.animal_size || "natural size"}, ${form.animal_body || "well-proportioned body"}, ${form.animal_coat || "detailed coat or skin"}, ${form.animal_colors || "natural colors"}, ${form.animal_markings || "distinctive markings"}, ${form.animal_eyes || "expressive eyes"}, ${form.animal_ears || "natural ears or horns"}, ${form.animal_tail || "natural tail"}, ${form.animal_features || "recognizable features"}.`;
-    const pose = `Pose and expression: ${form.animal_pose || "a natural pose"}, ${form.animal_expression || "alert expression"}, ${form.animal_gaze || "looking forward"}, ${form.animal_stance || "stable stance"}, ${form.animal_action || "moving naturally"}.`;
-    const habitat = `Habitat: ${form.animal_habitat || "a natural habitat"}, ${form.animal_location || "a cinematic location"}, ${form.animal_terrain || "layered terrain"}, ${form.animal_vegetation || "surrounding vegetation"}, ${form.animal_time || "golden hour"}, ${form.animal_weather || "atmospheric weather"}.`;
-    const behavior = `Behavior: ${form.animal_behavior || "natural animal behavior"}, ${form.animal_interaction || "interacting with the environment"}, ${form.animal_movement || "natural movement"}${form.animal_companion ? `, accompanied by ${form.animal_companion}` : ""}${form.animal_sound ? `. Sound suggestion: ${form.animal_sound}.` : ""}`;
-    const camera = `Camera: ${form.animal_shot || "Medium Shot"}, ${form.animal_angle || "eye level"}, ${form.animal_aspect_ratio || "16:9"}, focus on ${form.animal_focus || "the eyes"}, ${form.animal_depth || "shallow depth of field"}, ${form.animal_composition || "balanced composition"}.`;
-    const style = `Style and lighting: ${form.animal_style || "wildlife photography"}, ${form.animal_palette || "natural colors"}, ${form.animal_lighting || "natural light"}, ${form.animal_mood || "wild and majestic mood"}, ${form.animal_texture || "realistic texture"}.`;
-    const quality = `Quality: ${form.animal_detail || "high detail"}, ${form.animal_resolution || "8K"}, ${form.animal_quality || "high quality"}${form.animal_negative ? `. Avoid ${form.animal_negative}.` : ""}${form.animal_background ? ` ${form.animal_background}.` : ""}`;
-    return `${subject} ${appearance} ${pose} ${habitat} ${behavior}. ${camera} ${style} ${quality}`.trim();
+    return [
+      section("Animal", [form.animal_species, form.animal_breed, form.animal_name, form.animal_sex, form.animal_age, form.animal_count]),
+      section("Appearance", [form.animal_size, form.animal_body, form.animal_coat, form.animal_colors, form.animal_markings, form.animal_eyes, form.animal_ears, form.animal_tail, form.animal_features]),
+      section("Pose and behavior", [form.animal_pose, form.animal_expression, form.animal_gaze, form.animal_stance, form.animal_action, form.animal_behavior, form.animal_interaction, form.animal_companion, form.animal_movement, form.animal_sound]),
+      section("Habitat", [form.animal_habitat, form.animal_location, form.animal_terrain, form.animal_vegetation, form.animal_time, form.animal_weather]),
+      section("Camera", [form.animal_shot, form.animal_angle, form.animal_aspect_ratio, form.animal_focus, form.animal_depth, form.animal_composition]),
+      section("Style and lighting", [form.animal_style, form.animal_palette, form.animal_lighting, form.animal_mood, form.animal_texture]),
+      section("Quality", [form.animal_detail, form.animal_resolution, form.animal_quality, form.animal_background]),
+      form.animal_negative ? `Negative prompt: ${form.animal_negative}.` : "",
+    ].filter(Boolean).join(" ");
   }
 
   if (category === "scenery") {
-    const scenery = `Scenery: ${form.scene_type || "a natural landscape"} at ${form.location || "a cinematic environment"}${form.region ? `, ${form.region}` : ""}, during ${form.time || "golden hour"}. ${form.scene || "Layered environmental details"}, ${form.background || "distant background"}, ${form.scale || "wide space"}.`;
-    const weather = `Weather: ${form.weather || "atmospheric weather"}, ${form.season || "a beautiful season"}, ${form.atmosphere || "rich atmosphere"}, ${form.clouds || "soft clouds"}, ${form.sky_color || "a colorful sky"}${form.special_phenomenon ? `, ${form.special_phenomenon}` : ""}.`;
-    const terrain = `Landscape: ${form.terrain || "layered terrain"}, ${form.vegetation || "natural vegetation"}, ${form.water || "subtle water details"}, ${form.landmark || "distinctive landmarks"}.`;
-    const style = `Style: ${form.scenery_style || "cinematic scenery"}, ${form.scenery_composition || "balanced composition"}, ${form.scenery_ratio || "16:9"}, ${form.scenery_palette || "natural colors"}, ${form.scenery_detail || "high detail"}, ${form.environment_light || "soft ambient light"}.`;
-    const extra = [form.scenery_extra, form.scenery_note].filter(Boolean).join(". ");
-    return `${scenery} ${weather} ${terrain} ${style}${extra ? ` Additional details: ${extra}.` : ""}`.trim();
+    return [
+      section("Scenery", [form.scene_type, form.location, form.region, form.time, form.scene, form.background, form.scale]),
+      section("Weather and atmosphere", [form.weather, form.season, form.atmosphere, form.clouds, form.sky_color, form.special_phenomenon]),
+      section("Landscape", [form.terrain, form.vegetation, form.water, form.landmark]),
+      section("Style and output", [form.scenery_style, form.scenery_composition, form.scenery_ratio, form.scenery_palette, form.scenery_detail, form.environment_light]),
+      section("Additional details", [form.scenery_extra, form.scenery_note]),
+      form.scenery_negative ? `Negative prompt: ${form.scenery_negative}.` : "",
+    ].filter(Boolean).join(" ");
   }
 
-  const action = `Action: ${form.main_action || "a dynamic movement"}${form.action_details ? `, ${form.action_details}` : ""}${form.action_result ? `, resulting in ${form.action_result}` : ""}. ${form.action_type || "subtle movement"}, ${form.action_intensity || "moderate intensity"}.`;
-  const poses = `Poses and expressions: ${form.character_pose || "a clear character pose"}, ${form.character_expression || "focused expression"}; ${form.target_pose || "responsive target pose"}, ${form.target_expression || "visible target reaction"}.`;
-  const direction = `Movement: ${form.character_direction || "natural direction"}, ${form.target_direction || "responsive movement"}, ${form.action_camera || "cinematic tracking shot"}.`;
-  const timing = `Timing: from ${form.action_start || "the beginning"} to ${form.action_peak || "the climax"}, ending with ${form.action_end || "a clear resolution"}.`;
-  const prop = form.action_prop || form.prop_description ? `Tool: ${form.action_prop || "a supporting tool"}, ${form.prop_hand || "used naturally"}. ${form.prop_description || ""}` : "";
-  const effects = `Effects: ${form.motion_effect || "natural motion"}, ${form.impact_effect || "subtle impact"}${form.sound_effect ? `, ${form.sound_effect}` : ""}.`;
-  const extra = [form.action_lighting, form.action_note].filter(Boolean).join(". ");
-  return `${action} ${poses} ${direction} ${timing} ${prop} ${effects}${extra ? ` Additional details: ${extra}.` : ""}`.trim();
+  const actionParts = [
+    section("Subject and scene", [form.action_subject, form.action_scene]),
+    section("Action", [form.action_type, form.action_intensity, form.main_action, form.action_details, form.action_result]),
+    section("Poses and expressions", [form.character_pose, form.character_expression, form.target_pose, form.target_expression]),
+    section("Movement", [form.character_direction, form.target_direction, form.action_camera, form.action_camera_motion, form.action_subject_motion, form.action_environment_motion]),
+    section("Timing", [form.action_start, form.action_peak, form.action_end, form.action_duration ? `${form.action_duration} seconds` : "", form.action_fps ? `${form.action_fps} fps` : ""]),
+    section("Output", [form.action_media_type, form.action_resolution, form.action_aspect_ratio, form.action_seed]),
+    section("Start and end frames", [form.action_start_frame, form.action_end_frame]),
+    section("Continuity", [form.action_continuity]),
+    section("Tool and effects", [form.action_prop, form.prop_hand, form.prop_description, form.motion_effect, form.impact_effect, form.sound_effect, form.action_lighting, form.action_note]),
+    form.action_negative ? `Negative prompt: ${form.action_negative}.` : "",
+  ];
+  return actionParts.filter(Boolean).join(" ");
 }
 
-function makeJson(form: Record<string, string>) {
-  return {
-    subject: { name: form.name, age: form.age, gender: form.gender, appearance: form.appearance, expression: form.expression, pose: form.pose, ethnicity: form.ethnicity, profession: form.profession, role: form.role, hair: form.hair, eyes: form.eyes },
-    character_details: { hair_style: form.hair_style, hair_color: form.hair_color, beard: form.beard, eye_color: form.eye_color, skin_tone: form.skin_tone, distinctive_features: form.distinctive_features },
-    character_mood: { pose: form.character_pose, gaze: form.gaze, mood: form.character_mood, head_direction: form.head_direction },
-    clothing: { outfit: form.outfit, color: form.color, accessories: form.accessories, material: form.clothing_material, condition: form.clothing_condition, outerwear: form.outerwear, footwear: form.footwear, headwear: form.headwear, gloves: form.gloves, jewelry: form.jewelry },
-    weapon_prop: { item: form.item, description: form.description, secondary_item: form.secondary_item, material: form.weapon_material, condition: form.weapon_condition, details: form.details, count: form.count },
-    environment: { location: form.location, region: form.region, type: form.scene_type, time: form.time, weather: form.weather, description: form.scene, season: form.season, atmosphere: form.atmosphere, background: form.background, scale: form.scale },
-    scenery_weather: { weather: form.weather, clouds: form.clouds, sky_color: form.sky_color, special_phenomenon: form.special_phenomenon, light: form.environment_light },
-    terrain: { main: form.terrain, vegetation: form.vegetation, water: form.water, highlights: form.landmark },
-    scenery_style: { style: form.scenery_style, composition: form.scenery_composition, aspect_ratio: form.scenery_ratio, palette: form.scenery_palette, detail: form.scenery_detail },
-    scenery_other: { extra: form.scenery_extra, note: form.scenery_note },
-    camera: { shot: form.shot, angle: form.angle, aspect_ratio: form.aspect_ratio, motion: form.motion, depth_of_field: form.depth_of_field, focus: form.focus, composition: form.composition },
-    lighting: { type: form.type, direction: form.direction, intensity: form.intensity, source: form.source, temperature: form.temperature, contrast: form.contrast },
-    style: { style: form.style, detail: form.detail, palette: form.palette, reference: form.reference, rendering: form.rendering, texture: form.texture, mood: form.mood },
-    quality: { resolution: form.resolution, quality: form.quality, negative_prompt: form.negative, sharpness: form.sharpness, hdr: form.hdr, render_engine: form.render_engine, guidance: form.guidance },
-    animal_subject: { species: form.animal_species, breed: form.animal_breed, name: form.animal_name, sex: form.animal_sex, age: form.animal_age, count: form.animal_count },
-    animal_appearance: { size: form.animal_size, body: form.animal_body, coat: form.animal_coat, colors: form.animal_colors, markings: form.animal_markings, eyes: form.animal_eyes, ears: form.animal_ears, tail: form.animal_tail, features: form.animal_features },
-    animal_pose: { pose: form.animal_pose, expression: form.animal_expression, gaze: form.animal_gaze, stance: form.animal_stance, action: form.animal_action },
-    animal_habitat: { habitat: form.animal_habitat, location: form.animal_location, terrain: form.animal_terrain, vegetation: form.animal_vegetation, time: form.animal_time, weather: form.animal_weather },
-    animal_behavior: { behavior: form.animal_behavior, interaction: form.animal_interaction, companion: form.animal_companion, movement: form.animal_movement, sound: form.animal_sound },
-    animal_camera: { shot: form.animal_shot, angle: form.animal_angle, aspect_ratio: form.animal_aspect_ratio, focus: form.animal_focus, depth: form.animal_depth, composition: form.animal_composition },
-    animal_style: { style: form.animal_style, palette: form.animal_palette, lighting: form.animal_lighting, mood: form.animal_mood, texture: form.animal_texture },
-    animal_quality: { resolution: form.animal_resolution, detail: form.animal_detail, quality: form.animal_quality, negative_prompt: form.animal_negative, background: form.animal_background },
-    action: { type: form.action_type, intensity: form.action_intensity, main_action: form.main_action, details: form.action_details, result: form.action_result },
-    poses: { character_pose: form.character_pose, character_expression: form.character_expression, target_pose: form.target_pose, target_expression: form.target_expression },
-    movement_direction: { character: form.character_direction, target: form.target_direction, camera_follow: form.action_camera },
-    timing: { start: form.action_start, climax: form.action_peak, end: form.action_end },
-    action_prop: { item: form.action_prop, hand: form.prop_hand, description: form.prop_description },
-    action_effects: { motion: form.motion_effect, impact: form.impact_effect, sound: form.sound_effect },
-    action_other: { lighting: form.action_lighting, note: form.action_note },
+function removeEmpty<T>(value: T): T {
+  if (Array.isArray(value)) return value.map(removeEmpty).filter(Boolean) as T;
+  if (value && typeof value === "object") {
+    const entries = Object.entries(value as Record<string, unknown>).map(([key, item]) => [key, removeEmpty(item)] as const).filter(([, item]) => item !== "" && item !== undefined && item !== null && !(typeof item === "object" && Object.keys(item as object).length === 0));
+    return Object.fromEntries(entries) as T;
+  }
+  return value;
+}
+
+function makeJson(form: Record<string, string>, category: PromptCategory | "all" = "all", prompt = "") {
+  const data = category === "all" ? Object.fromEntries(categoryKeys("all").map((key) => [key, form[key] || ""])) : categoryForm(form, category);
+  const mediaType = category === "all" ? "image" : mediaTypeFor(form, category);
+  const parameters = {
+    aspectRatio: category === "all" ? "" : ratioFor(form, category),
+    resolution: category === "action" ? form.action_resolution : category === "animal" ? form.animal_resolution : form.resolution,
+    durationSec: category === "action" ? form.action_duration : "",
+    fps: category === "action" ? form.action_fps : "",
+    seed: category === "action" ? form.action_seed : "",
   };
+  const sections = category === "all" ? {
+    character: Object.fromEntries(categoryKeys("character").map((key) => [key, form[key] || ""])),
+    scenery: Object.fromEntries(categoryKeys("scenery").map((key) => [key, form[key] || ""])),
+    action: Object.fromEntries(categoryKeys("action").map((key) => [key, form[key] || ""])),
+    animal: Object.fromEntries(categoryKeys("animal").map((key) => [key, form[key] || ""])),
+  } : { [category]: data };
+  return removeEmpty({ schemaVersion: 2, category, mediaType, prompt: prompt || makePrompt(form, category), negativePrompt: category === "all" ? "" : negativePromptFor(form, category), parameters, data, sections });
 }
 
-function JsonPreview({ form, full = false }: { form: Record<string, string>; full?: boolean }) {
-  const json = JSON.stringify(makeJson(form), null, 2);
+type PromptValidation = { errors: string[]; warnings: string[]; score: number };
+
+function validatePrompt(form: Record<string, string>, category: PromptCategory): PromptValidation {
+  const requiredByCategory: Record<PromptCategory, string[]> = {
+    character: ["name", "outfit", "shot", "style"],
+    scenery: ["scene_type", "location", "scenery_style", "scenery_ratio"],
+    action: ["action_subject", "main_action", "action_scene", "action_media_type"],
+    animal: ["animal_species", "animal_habitat", "animal_shot", "animal_style"],
+  };
+  const labels: Record<string, string> = {
+    name: "Tên chủ thể", outfit: "Trang phục", shot: "Góc máy", style: "Phong cách", scene_type: "Loại phong cảnh", location: "Địa điểm", scenery_style: "Phong cách phong cảnh", scenery_ratio: "Tỷ lệ khung hình", action_subject: "Chủ thể hành động", main_action: "Hành động chính", action_scene: "Bối cảnh hành động", action_media_type: "Loại đầu ra", animal_species: "Loài động vật", animal_habitat: "Môi trường sống", animal_shot: "Góc máy động vật", animal_style: "Phong cách động vật",
+  };
+  const errors = requiredByCategory[category].filter((key) => !cleanText(form[key])).map((key) => labels[key] || key);
+  const warnings: string[] = [];
+  const time = category === "animal" ? form.animal_time : form.time;
+  const lighting = category === "animal" ? form.animal_lighting : form.type;
+  if (time && lighting && /ban đêm|night/i.test(time) && /golden hour|bình minh|sunrise/i.test(lighting)) warnings.push("Thời gian ban đêm đang xung đột với ánh sáng bình minh/Golden Hour.");
+  if (category === "action" && form.action_media_type?.toLowerCase().includes("video")) {
+    if (!cleanText(form.action_duration)) warnings.push("Video nên có thời lượng cụ thể.");
+    if (!cleanText(form.action_camera_motion)) warnings.push("Video nên mô tả chuyển động camera để tránh cảnh bị đứng hình.");
+    if (!cleanText(form.action_continuity)) warnings.push("Nên thêm khóa liên tục để giữ nhận dạng chủ thể qua các khung hình.");
+  }
+  const total = requiredByCategory[category].length;
+  return { errors, warnings, score: Math.round(((total - errors.length) / total) * 100) };
+}
+
+function JsonPreview({ form, category = "all", prompt = "", full = false }: { form: Record<string, string>; category?: PromptCategory | "all"; prompt?: string; full?: boolean }) {
+  const inferredCategory = category === "all" ? form.animal_species !== undefined ? "animal" : form.main_action !== undefined ? "action" : form.scene_type !== undefined ? "scenery" : "character" : category;
+  const json = JSON.stringify(makeJson(form, inferredCategory, prompt), null, 2);
   return <div className={`json-code ${full ? "full" : ""}`}><pre>{json}</pre></div>;
 }
 
-function CreateView({ form, onUpdate, prompts, onNavigate, onSelectPrompt, configuredGroups, settingsOptions, activeCategory, resetToken }: { form: Record<string, string>; onUpdate: (key: string, value: string) => void; prompts: PromptRecord[]; onNavigate: (screen: Screen) => void; onSelectPrompt: (prompt: PromptRecord) => void; configuredGroups: Group[]; settingsOptions: Record<string, string[]>; activeCategory: PromptCategory; resetToken: number }) {
-  const [promptDraft, setPromptDraft] = useState("");
-  const [imageLoadError, setImageLoadError] = useState(false);
+function CreateView({ form, onUpdate, prompts, onNavigate, onSelectPrompt, configuredGroups, settingsOptions, activeCategory, promptDraft, onPromptDraftChange, onCreatePrompt, onClearPrompt }: { form: Record<string, string>; onUpdate: (key: string, value: string) => void; prompts: PromptRecord[]; onNavigate: (screen: Screen) => void; onSelectPrompt: (prompt: PromptRecord) => void; configuredGroups: Group[]; settingsOptions: Record<string, string[]>; activeCategory: PromptCategory; promptDraft: string; onPromptDraftChange: (value: string) => void; onCreatePrompt: () => void; onClearPrompt: () => void }) {
+  const [failedImageUrl, setFailedImageUrl] = useState("");
   const imageKey = `image_url_${activeCategory}`;
   const imageUrl = form[imageKey] || (activeCategory === "character" ? form.image_url || "" : "");
-  const createPrompt = () => setPromptDraft(makePrompt(form, activeCategory));
-  const clearPrompt = () => setPromptDraft("");
-  useEffect(() => setPromptDraft(""), [resetToken]);
-  useEffect(() => setImageLoadError(false), [imageUrl]);
+  const imageLoadError = Boolean(imageUrl && failedImageUrl === imageUrl);
+  const validation = validatePrompt(form, activeCategory);
   const categoryGroups = configuredGroups.filter((group) => (group.category || "character") === activeCategory).sort((a, b) => a.number - b.number);
   return (
     <div className="create-layout">
@@ -1175,31 +1269,32 @@ function CreateView({ form, onUpdate, prompts, onNavigate, onSelectPrompt, confi
       <div className="create-right">
         <div className="panel preview-prompt">
           <div className="panel-heading"><h2>PREVIEW PROMPT <small>(sau khi sinh)</small></h2></div>
-          <textarea className="prompt-text prompt-textarea" aria-label="Preview prompt có thể chỉnh sửa" value={promptDraft} onChange={(event) => setPromptDraft(event.target.value)} placeholder="Bấm &quot;Tạo prompt&quot; để sinh prompt từ thông tin đã nhập" />
+          <div className="prompt-validation"><span className={`valid-pill ${validation.errors.length ? "warning-pill" : ""}`}>{validation.score}% hoàn thiện</span>{validation.errors.length ? <span>Thiếu: {validation.errors.join(", ")}</span> : validation.warnings.length ? <span>Cảnh báo: {validation.warnings[0]}</span> : <span>Có thể xuất prompt</span>}</div>
+          <textarea className="prompt-text prompt-textarea" aria-label="Preview prompt có thể chỉnh sửa" value={promptDraft} onChange={(event) => onPromptDraftChange(event.target.value)} placeholder="Bấm &quot;Tạo prompt&quot; để sinh prompt từ thông tin đã nhập" />
           <div className="char-count">Số ký tự: {promptDraft.length}</div>
-          <div className="prompt-actions"><button className="primary-button small-button" onClick={createPrompt}><Icon name="spark" size={17} />Tạo prompt</button><button className="outline-button small-button danger" onClick={clearPrompt} disabled={!promptDraft}><Icon name="trash" size={17} />Xóa prompt</button></div>
+          <div className="prompt-actions"><button className="primary-button small-button" onClick={onCreatePrompt}><Icon name="spark" size={17} />Tạo prompt</button><button className="outline-button small-button danger" onClick={onClearPrompt} disabled={!promptDraft}><Icon name="trash" size={17} />Xóa prompt</button></div>
         </div>
         <div className="panel image-panel">
           <div className="panel-heading"><h2>PREVIEW IMAGE</h2></div>
           <div className="image-preview-body">
-            <div className="image-frame">{imageUrl && !imageLoadError ? <img src={imageUrl} alt="Preview hình ảnh của prompt" onError={() => setImageLoadError(true)} /> : <div className="image-placeholder">{imageLoadError ? "Không thể tải hình từ URL này" : "Nhập URL hình ảnh bên dưới để xem preview"}</div>}</div>
+            <div className="image-frame">{imageUrl && !imageLoadError ? <img src={imageUrl} alt="Preview hình ảnh của prompt" onError={() => setFailedImageUrl(imageUrl)} /> : <div className="image-placeholder">{imageLoadError ? "Không thể tải hình từ URL này" : "Nhập URL hình ảnh bên dưới để xem preview"}</div>}</div>
             <label className="image-url-field"><span>URL hình ảnh — {promptCategories.find((category) => category.key === activeCategory)?.label}</span><input className="image-url-input" type="url" value={imageUrl} onChange={(event) => onUpdate(imageKey, event.target.value)} placeholder="https://example.com/image.jpg" /></label>
           </div>
         </div>
         <div className="panel mini-library">
           <div className="panel-heading"><h2>THƯ VIỆN PROMPT</h2></div>
           <div className="library-mini-toolbar"><div className="searchbox"><Icon name="search" size={17} /><input placeholder="Tìm kiếm prompt..." /></div><select><option>Tất cả</option></select></div>
-          <div className="mini-list">{prompts.slice(0, 3).map((prompt) => <div className="mini-prompt" key={prompt.id}><div><strong>{prompt.title}</strong><div className="tag-row"><span>{prompt.subject}</span><span>{prompt.style}</span><span>{prompt.ratio}</span></div></div><span className="mini-date">{prompt.created}</span><div className="row-actions"><button aria-label="Xem" onClick={() => onSelectPrompt(prompt)}><Icon name="eye" size={17} /></button><button aria-label="Sửa" onClick={() => onSelectPrompt(prompt)}><Icon name="edit" size={17} /></button><button aria-label="Sao chép"><Icon name="copy" size={17} /></button><button aria-label="Xóa" className="red-icon"><Icon name="trash" size={16} /></button></div></div>)}</div>
+          <div className="mini-list">{prompts.slice(0, 3).map((prompt) => <div className="mini-prompt" key={prompt.id}><div><strong>{prompt.title}</strong><div className="tag-row"><span>{prompt.subject}</span><span>{prompt.style}</span><span>{prompt.ratio}</span></div></div><span className="mini-date">{prompt.created}</span><div className="row-actions"><button aria-label="Xem" onClick={() => onSelectPrompt(prompt)}><Icon name="eye" size={17} /></button><button aria-label="Sửa" onClick={() => onSelectPrompt(prompt)}><Icon name="edit" size={17} /></button></div></div>)}</div>
           <button className="view-all" onClick={() => onNavigate("library")}>Xem tất cả prompt <Icon name="arrow" size={17} /></button>
         </div>
-        <div className="bottom-actions"><button className="outline-button" onClick={() => downloadJson(form)}><Icon name="upload" size={18} />Xuất JSON</button><button className="outline-button" onClick={() => document.getElementById("json-import-input")?.click()}><Icon name="download" size={18} />Nhập JSON</button><input id="json-import-input" type="file" accept="application/json" hidden /></div>
+        <div className="bottom-actions"><button className="outline-button" onClick={() => downloadJson(form, activeCategory, promptDraft)}><Icon name="upload" size={18} />Xuất JSON</button><button className="outline-button" onClick={() => document.getElementById("json-import-input")?.click()}><Icon name="download" size={18} />Nhập JSON</button><input id="json-import-input" type="file" accept="application/json" hidden /></div>
       </div>
     </div>
   );
 }
 
-function downloadJson(form: Record<string, string>) {
-  const blob = new Blob([JSON.stringify(makeJson(form), null, 2)], { type: "application/json" });
+function downloadJson(form: Record<string, string>, category: PromptCategory | "all" = "all", prompt = "") {
+  const blob = new Blob([JSON.stringify(makeJson(form, category, prompt), null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(blob); const anchor = document.createElement("a"); anchor.href = url; anchor.download = "prompt-manager.json"; anchor.click(); URL.revokeObjectURL(url);
 }
 
@@ -1243,12 +1338,35 @@ function OptionsTable({ options, onEdit, onDelete }: { options: string[]; onEdit
 
 function FieldsTable({ fields, onEdit, onDelete }: { fields: FieldConfig[]; onEdit: (index: number) => void; onDelete: (index: number) => void }) { return <><div className="settings-grid table-header field-grid-settings"><span>Tên trường</span><span>Loại trường</span><span>Bắt buộc</span><span>Thứ tự <Icon name="arrow" size={14} /></span><span>Thao tác</span></div><div className="settings-rows">{fields.map((field, index) => <div className="settings-grid settings-row field-grid-settings" key={field.key}><span className="field-row-name"><Icon name="grip" size={18} />{field.label}</span><span>{field.type === "select" ? "Select" : "Text"}</span><span><span className={`required-pill ${index === 0 ? "yes" : ""}`}>{index === 0 ? "Có" : "Không"}</span></span><span><input className="order-number" value={index + 1} readOnly /></span><span className="row-actions"><button onClick={() => onEdit(index)}><Icon name="edit" size={17} /></button><button className="red-icon" onClick={() => onDelete(index)}><Icon name="trash" size={16} /></button></span></div>)}</div><div className="pagination"><span>Hiển thị <select><option>10 / trang</option></select></span><div><button>‹</button><button className="active-page">1</button><button>2</button><button>3</button><button>...</button><button>5</button><button>›</button></div></div></>; }
 
-function JsonView({ form, onImport }: { form: Record<string, string>; onImport: (event: ChangeEvent<HTMLInputElement>) => void }) { const [raw, setRaw] = useState(JSON.stringify(makeJson(form), null, 2)); return <div className="json-view"><div className="panel json-editor"><div className="panel-heading heading-actions"><div><h2>XUẤT / NHẬP JSON</h2><p>Nhập JSON để cập nhật thông tin prompt hoặc xuất cấu trúc hiện tại.</p></div><div className="top-actions"><button className="outline-button" onClick={() => downloadJson(form)}><Icon name="upload" size={18} />Xuất JSON</button><button className="primary-button small-button" onClick={() => document.getElementById("json-screen-import")?.click()}><Icon name="download" size={18} />Nhập JSON</button><input id="json-screen-import" type="file" accept="application/json" hidden onChange={onImport} /></div></div><textarea value={raw} onChange={(event) => setRaw(event.target.value)} /><div className="json-editor-actions"><span className="valid-pill">✓ JSON hợp lệ</span><button className="primary-button" onClick={() => navigator.clipboard?.writeText(raw)}><Icon name="copy" size={17} />Copy JSON</button></div></div><div className="panel json-help"><h2>HƯỚNG DẪN</h2><p>1. Xuất JSON để dùng làm dữ liệu đầu vào cho AI Tool.</p><p>2. Dán JSON đã chỉnh sửa vào khung bên trái.</p><p>3. Nhập lại file JSON để cập nhật form.</p></div></div>; }
+function JsonView({ form, onImport, activeCategory }: { form: Record<string, string>; onImport: (event: ChangeEvent<HTMLInputElement>) => void; activeCategory: PromptCategory }) { const [raw, setRaw] = useState(JSON.stringify(makeJson(form, activeCategory), null, 2)); return <div className="json-view"><div className="panel json-editor"><div className="panel-heading heading-actions"><div><h2>XUẤT / NHẬP JSON</h2><p>JSON chỉ chứa category đang chọn và có schema để dùng làm dữ liệu đầu vào cho AI Tool.</p></div><div className="top-actions"><button className="outline-button" onClick={() => downloadJson(form, activeCategory)}><Icon name="upload" size={18} />Xuất JSON</button><button className="primary-button small-button" onClick={() => document.getElementById("json-screen-import")?.click()}><Icon name="download" size={18} />Nhập JSON</button><input id="json-screen-import" type="file" accept="application/json" hidden onChange={onImport} /></div></div><textarea value={raw} onChange={(event) => setRaw(event.target.value)} /><div className="json-editor-actions"><span className="valid-pill">✓ JSON hợp lệ</span><button className="primary-button" onClick={() => navigator.clipboard?.writeText(raw)}><Icon name="copy" size={17} />Copy JSON</button></div></div><div className="panel json-help"><h2>HƯỚNG DẪN</h2><p>1. Xuất JSON để dùng làm dữ liệu đầu vào cho AI Tool.</p><p>2. Dán JSON đã chỉnh sửa vào khung bên trái.</p><p>3. Nhập lại file JSON để cập nhật form.</p></div></div>; }
+
+function flattenStringFields(value: unknown, output: Record<string, string> = {}) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return output;
+  Object.entries(value as Record<string, unknown>).forEach(([key, item]) => {
+    if (typeof item === "string" || typeof item === "number" || typeof item === "boolean") output[key] = String(item);
+    else flattenStringFields(item, output);
+  });
+  return output;
+}
+
+function formFromImportedJson(parsed: Record<string, unknown>, currentForm: Record<string, string>, category: PromptCategory): Record<string, string> {
+  const allowed = new Set(categoryKeys(category));
+  const imported = (parsed.data && typeof parsed.data === "object" ? parsed.data : parsed.sections && typeof parsed.sections === "object" ? (parsed.sections as Record<string, unknown>)[category] : parsed) as unknown;
+  const flat = flattenStringFields(imported);
+  const aliases: Record<string, string> = { negative_prompt: category === "animal" ? "animal_negative" : category === "scenery" ? "scenery_negative" : category === "action" ? "action_negative" : "negative", aspectRatio: category === "action" ? "action_aspect_ratio" : category === "scenery" ? "scenery_ratio" : "aspect_ratio", durationSec: "action_duration", fps: "action_fps", seed: "action_seed", type: "scene_type", description: "scene", main: "terrain", highlights: "landmark", light: "environment_light" };
+  Object.entries(flat).forEach(([key, value]) => { const target = aliases[key] || key; if (allowed.has(target)) flat[target] = value; });
+  const next = { ...currentForm };
+  allowed.forEach((key) => { next[key] = ""; });
+  allowed.forEach((key) => { if (flat[key] !== undefined) next[key] = flat[key]; });
+  if (category === "action" && typeof parsed.mediaType === "string") next.action_media_type = parsed.mediaType;
+  return next;
+}
 
 export default function Home() {
   const [screen, setScreen] = useState<Screen>(() => readStoredScreen());
   const [activeCategory, setActiveCategory] = useState<PromptCategory>(() => readStoredCategory());
-  const [form, setForm] = useState<Record<string, string>>(defaultForm);
+  const [form, setForm] = useState<Record<string, string>>(blankForm);
+  const [promptDraft, setPromptDraft] = useState("");
   const [prompts, setPrompts] = useState<PromptRecord[]>(initialPrompts);
   const [selectedPrompt, setSelectedPrompt] = useState<PromptRecord | null>(null);
   const [editingPromptId, setEditingPromptId] = useState<number | null>(null);
@@ -1259,7 +1377,6 @@ export default function Home() {
   const [options, setOptions] = useState(expandedOptionLists);
   const [fields, setFields] = useState<Record<string, FieldConfig[]>>(() => Object.fromEntries(groups.map((group) => [group.key, group.fields])));
   const [toast, setToast] = useState("");
-  const [formResetToken, setFormResetToken] = useState(0);
   const [cloudConfig, setCloudConfig] = useState<CloudSyncConfig>(() => {
     if (typeof window === "undefined") return defaultCloudSyncConfig;
     try {
@@ -1274,7 +1391,7 @@ export default function Home() {
   useEffect(() => { window.localStorage.setItem("prompt-manager-category", activeCategory); }, [activeCategory]);
   const showToast = (message: string) => { setToast(message); window.setTimeout(() => setToast(""), 2400); };
   const updateForm = (key: string, value: string) => setForm((current) => ({ ...current, [key]: value }));
-  const resetPromptForm = () => { setForm({ ...blankForm }); setEditingPromptId(null); setSelectedPrompt(null); setFormResetToken((current) => current + 1); };
+  const resetPromptForm = () => { setForm({ ...blankForm }); setPromptDraft(""); setEditingPromptId(null); setSelectedPrompt(null); };
   const navigateToScreen = (nextScreen: Screen) => { setScreen(nextScreen); try { window.localStorage.setItem("prompt-manager-screen", nextScreen); } catch { /* localStorage may be unavailable in private browsing */ } };
   const selectPromptCategory = (nextCategory: PromptCategory) => {
     setActiveCategory(nextCategory);
@@ -1286,32 +1403,65 @@ export default function Home() {
     }
   };
   const savePrompt = () => {
+    const validation = validatePrompt(form, activeCategory);
+    if (validation.errors.length) { showToast(`Chưa thể lưu. Thiếu: ${validation.errors.join(", ")}`); return; }
     const imageUrls = promptImagesFromForm(form);
     const existingPrompt = editingPromptId === null ? undefined : prompts.find((prompt) => prompt.id === editingPromptId);
-    const isAnimal = activeCategory === "animal";
-    const promptSubject = isAnimal ? (form.animal_name || form.animal_species || "Động vật") : (form.name || "Prompt mới");
+    const scopedForm = categoryForm(form, activeCategory);
+    const generatedPrompt = promptDraft.trim() || makePrompt(form, activeCategory);
+    const mediaType = mediaTypeFor(form, activeCategory);
+    const promptSubject = activeCategory === "animal" ? (form.animal_name || form.animal_species || "Động vật") : activeCategory === "action" ? (form.action_subject || "Chủ thể hành động") : activeCategory === "scenery" ? (form.location || form.scene_type || "Phong cảnh") : (form.name || "Chủ thể");
+    const ratio = ratioFor(form, activeCategory) || "16:9";
+    const style = activeCategory === "animal" ? form.animal_style : activeCategory === "scenery" ? form.scenery_style : form.style;
     const savedPrompt: PromptRecord = {
       id: existingPrompt?.id || Date.now(),
-      title: `${promptSubject} - ${isAnimal ? (form.animal_time || "Bản nháp") : (form.time || "Bản nháp")}`,
+      title: `${promptSubject} - ${mediaType === "video" ? "Video" : "Hình ảnh"}`,
       subject: promptSubject,
       topic: promptCategories.find((category) => category.key === activeCategory)?.label || "Prompt",
-      style: isAnimal ? (form.animal_style || "Wildlife Photography") : (form.style?.split(" /")[0] || "Realistic"),
-      ratio: isAnimal ? (form.animal_aspect_ratio || "16:9") : (form.aspect_ratio || "16:9"),
+      category: activeCategory,
+      mediaType,
+      style: style || "Chưa chọn",
+      ratio,
       created: existingPrompt?.created || new Date().toLocaleString("vi-VN"),
-      description: makePrompt(form, activeCategory),
-      imageUrl: imageUrls.character || imageUrls.scenery || imageUrls.action || imageUrls.animal,
-      imageUrls,
-      data: { ...form, image_url_character: imageUrls.character, image_url_scenery: imageUrls.scenery, image_url_action: imageUrls.action, image_url_animal: imageUrls.animal },
+      description: generatedPrompt,
+      prompt: generatedPrompt,
+      negativePrompt: negativePromptFor(form, activeCategory),
+      parameters: { aspectRatio: ratio, resolution: activeCategory === "action" ? form.action_resolution || "" : activeCategory === "animal" ? form.animal_resolution || "" : form.resolution || "", durationSec: form.action_duration || "", fps: form.action_fps || "" },
+      imageUrl: imageUrls[activeCategory],
+      imageUrls: imageUrls[activeCategory] ? { [activeCategory]: imageUrls[activeCategory] } : {},
+      data: { ...scopedForm, [`image_url_${activeCategory}`]: imageUrls[activeCategory] || "" },
     };
     setPrompts((current) => existingPrompt ? current.map((prompt) => prompt.id === existingPrompt.id ? savedPrompt : prompt) : [savedPrompt, ...current]);
     setSelectedPrompt(savedPrompt);
     setForm({ ...blankForm });
+    setPromptDraft("");
     setEditingPromptId(null);
-    setFormResetToken((current) => current + 1);
     showToast(existingPrompt ? "Đã ghi đè prompt trong thư viện" : "Đã lưu prompt vào thư viện");
   };
   const clearAll = () => { resetPromptForm(); showToast("Đã xóa toàn bộ thông tin prompt"); };
+  const importJsonV2 = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result)) as Record<string, unknown>;
+        const requestedCategory = parsed.category;
+        const importedCategory: PromptCategory = requestedCategory === "character" || requestedCategory === "scenery" || requestedCategory === "action" || requestedCategory === "animal" ? requestedCategory : activeCategory;
+        setActiveCategory(importedCategory);
+        setForm(formFromImportedJson(parsed, form, importedCategory));
+        setPromptDraft(typeof parsed.prompt === "string" ? parsed.prompt : "");
+        setEditingPromptId(null);
+        showToast(`Đã nhập JSON cho category ${promptCategories.find((item) => item.key === importedCategory)?.label || importedCategory}`);
+      } catch {
+        showToast("File JSON không hợp lệ");
+      }
+    };
+    reader.readAsText(file);
+    event.target.value = "";
+  };
   const importJson = (event: ChangeEvent<HTMLInputElement>) => { const file = event.target.files?.[0]; if (!file) return; const reader = new FileReader(); reader.onload = () => { try { const parsed = JSON.parse(String(reader.result)); const next = { ...form, ...parsed.subject, ...parsed.character_details, hair_style: parsed.character_details?.hair_style ?? form.hair_style, hair_color: parsed.character_details?.hair_color ?? form.hair_color, eye_color: parsed.character_details?.eye_color ?? form.eye_color, ...parsed.character_mood, character_pose: parsed.character_mood?.pose ?? form.character_pose, character_mood: parsed.character_mood?.mood ?? form.character_mood, ...parsed.environment, location: parsed.environment?.location ?? form.location, scene_type: parsed.environment?.type ?? form.scene_type, scene: parsed.environment?.description ?? form.scene, ...parsed.scenery_weather, environment_light: parsed.scenery_weather?.light ?? form.environment_light, ...parsed.terrain, terrain: parsed.terrain?.main ?? form.terrain, vegetation: parsed.terrain?.vegetation ?? form.vegetation, water: parsed.terrain?.water ?? form.water, landmark: parsed.terrain?.highlights ?? form.landmark, ...parsed.scenery_style, scenery_style: parsed.scenery_style?.style ?? form.scenery_style, scenery_composition: parsed.scenery_style?.composition ?? form.scenery_composition, scenery_ratio: parsed.scenery_style?.aspect_ratio ?? form.scenery_ratio, scenery_palette: parsed.scenery_style?.palette ?? form.scenery_palette, scenery_detail: parsed.scenery_style?.detail ?? form.scenery_detail, ...parsed.scenery_other, ...parsed.camera, ...parsed.lighting, ...parsed.style, clothing_material: parsed.clothing?.material ?? form.clothing_material, clothing_condition: parsed.clothing?.condition ?? form.clothing_condition, ...parsed.clothing, weapon_material: parsed.weapon_prop?.material ?? form.weapon_material, weapon_condition: parsed.weapon_prop?.condition ?? form.weapon_condition, ...parsed.weapon_prop, ...parsed.quality, negative: parsed.quality?.negative_prompt || form.negative, action_type: parsed.action?.type ?? form.action_type, action_intensity: parsed.action?.intensity ?? form.action_intensity, main_action: parsed.action?.main_action ?? form.main_action, action_details: parsed.action?.details ?? form.action_details, action_result: parsed.action?.result ?? form.action_result, character_pose: parsed.poses?.character_pose ?? form.character_pose, character_expression: parsed.poses?.character_expression ?? form.character_expression, target_pose: parsed.poses?.target_pose ?? form.target_pose, target_expression: parsed.poses?.target_expression ?? form.target_expression, character_direction: parsed.movement_direction?.character ?? form.character_direction, target_direction: parsed.movement_direction?.target ?? form.target_direction, action_camera: parsed.movement_direction?.camera_follow ?? form.action_camera, action_start: parsed.timing?.start ?? form.action_start, action_peak: parsed.timing?.climax ?? form.action_peak, action_end: parsed.timing?.end ?? form.action_end, action_prop: parsed.action_prop?.item ?? form.action_prop, prop_hand: parsed.action_prop?.hand ?? form.prop_hand, prop_description: parsed.action_prop?.description ?? form.prop_description, motion_effect: parsed.action_effects?.motion ?? form.motion_effect, impact_effect: parsed.action_effects?.impact ?? form.impact_effect, sound_effect: parsed.action_effects?.sound ?? form.sound_effect, action_lighting: parsed.action_other?.lighting ?? form.action_lighting, action_note: parsed.action_other?.note ?? form.action_note }; setForm(next); showToast("Đã nhập JSON thành công"); } catch { showToast("File JSON không hợp lệ"); } }; reader.readAsText(file); };
+  void importJson;
   const filteredSelected = useMemo(() => prompts.find((prompt) => prompt.id === selectedPrompt?.id) || prompts[0] || null, [prompts, selectedPrompt?.id]);
   const configuredGroups = groups.map((group) => ({ ...group, fields: fields[group.key] || group.fields }));
   const saveToCloud = async () => {
@@ -1362,8 +1512,8 @@ export default function Home() {
     const timer = window.setTimeout(() => { void loadFromCloud(); }, 0);
     return () => window.clearTimeout(timer);
   }, [loadFromCloud]);
-  const openPromptForEditing = (prompt: PromptRecord) => { setSelectedPrompt(prompt); setForm(formWithPromptImages(prompt)); setEditingPromptId(prompt.id); navigateToScreen("create"); };
+  const openPromptForEditing = (prompt: PromptRecord) => { setSelectedPrompt(prompt); setForm(formWithPromptImages(prompt)); setPromptDraft(prompt.prompt || prompt.description || ""); setActiveCategory(prompt.category || "character"); setEditingPromptId(prompt.id); navigateToScreen("create"); };
   const openNewPrompt = (nextScreen: Screen, resetForm = false) => { if (nextScreen === "create" && resetForm) resetPromptForm(); navigateToScreen(nextScreen); };
-  const content = screen === "create" ? <CreateView form={form} onUpdate={updateForm} prompts={prompts} onNavigate={openNewPrompt} configuredGroups={configuredGroups} settingsOptions={options} onSelectPrompt={openPromptForEditing} activeCategory={activeCategory} resetToken={formResetToken} /> : screen === "library" ? <LibraryView prompts={prompts} search={search} setSearch={setSearch} selected={filteredSelected} onSelect={setSelectedPrompt} onDelete={(id) => { setPrompts((current) => current.filter((prompt) => prompt.id !== id)); if (editingPromptId === id) resetPromptForm(); showToast("Đã xóa prompt"); }} onEdit={openPromptForEditing} onCopy={(prompt) => { setPrompts((current) => [{ ...prompt, id: Date.now(), title: `${prompt.title} (bản sao)` }, ...current]); showToast("Đã sao chép prompt"); }} syncState={syncState} /> : screen === "settings" ? <SettingsView tab={settingsTab} setTab={setSettingsTab} category={settingsCategory} setCategory={setSettingsCategory} selectedGroup={selectedGroup} setSelectedGroup={setSelectedGroup} options={options} setOptions={setOptions} fields={fields} setFields={setFields} /> : <JsonView form={form} onImport={importJson} />;
-  return <div className="app-shell"><Sidebar screen={screen} onNavigate={openNewPrompt} activeCategory={activeCategory} onCategoryChange={selectPromptCategory} /><main className="main-area"><Toolbar onImport={importJson} onSave={savePrompt} onSaveToCloud={saveToCloud} onClear={clearAll} onSync={loadFromCloud} syncState={syncState} /><div className="content-area">{content}</div><footer className="app-footer">Prompt Manager · Quản lý & tái sử dụng prompt</footer></main>{toast && <div className="toast">{toast}</div>}</div>;
+  const content = screen === "create" ? <CreateView form={form} onUpdate={updateForm} prompts={prompts} onNavigate={openNewPrompt} configuredGroups={configuredGroups} settingsOptions={options} onSelectPrompt={openPromptForEditing} activeCategory={activeCategory} promptDraft={promptDraft} onPromptDraftChange={setPromptDraft} onCreatePrompt={() => setPromptDraft(makePrompt(form, activeCategory))} onClearPrompt={() => setPromptDraft("")} /> : screen === "library" ? <LibraryView prompts={prompts} search={search} setSearch={setSearch} selected={filteredSelected} onSelect={setSelectedPrompt} onDelete={(id) => { setPrompts((current) => current.filter((prompt) => prompt.id !== id)); if (editingPromptId === id) resetPromptForm(); showToast("Đã xóa prompt"); }} onEdit={openPromptForEditing} onCopy={(prompt) => { setPrompts((current) => [{ ...prompt, id: Date.now(), title: `${prompt.title} (bản sao)` }, ...current]); showToast("Đã sao chép prompt"); }} syncState={syncState} /> : screen === "settings" ? <SettingsView tab={settingsTab} setTab={setSettingsTab} category={settingsCategory} setCategory={setSettingsCategory} selectedGroup={selectedGroup} setSelectedGroup={setSelectedGroup} options={options} setOptions={setOptions} fields={fields} setFields={setFields} /> : <JsonView form={form} onImport={importJsonV2} activeCategory={activeCategory} />;
+  return <div className="app-shell"><Sidebar screen={screen} onNavigate={openNewPrompt} activeCategory={activeCategory} onCategoryChange={selectPromptCategory} /><main className="main-area"><Toolbar onImport={importJsonV2} onSave={savePrompt} onSaveToCloud={saveToCloud} onClear={clearAll} onSync={loadFromCloud} syncState={syncState} /><div className="content-area">{content}</div><footer className="app-footer">Prompt Manager · Quản lý & tái sử dụng prompt</footer></main>{toast && <div className="toast">{toast}</div>}</div>;
 }

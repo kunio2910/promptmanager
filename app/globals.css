@@ -85,6 +85,8 @@ button { cursor: pointer; }
 .heading-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .heading-actions h2 { display: flex; gap: 9px; align-items: center; }
 .valid-pill { display: inline-flex; align-items: center; gap: 4px; color: #138b51; background: #e6f8ee; border: 1px solid #c9efd9; font-weight: 600; font-size: 11px; padding: 4px 9px; border-radius: 20px; }
+.warning-pill { color: #a25a00; background: #fff4df; border-color: #f3d49b; }
+.prompt-validation { display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 0 13px 8px; color: #66718b; font-size: 11px; }
 .create-layout { display: grid; grid-template-columns: minmax(650px, 1.32fr) minmax(360px, .68fr); gap: 14px; padding-top: 14px; height: calc(100vh - 122px); min-height: 0; }
 .form-panel { overflow: hidden; display: flex; flex-direction: column; min-height: 0; height: 100%; }
 .form-scroll { flex: 1; min-height: 0; padding: 0 12px 12px; overflow-y: auto; overflow-x: hidden; }
