@@ -18,6 +18,7 @@ import {
   Lightbulb,
   Moon,
   Palette,
+  PawPrint,
   Pencil,
   Plus,
   Search,
@@ -35,7 +36,7 @@ import {
 
 type Screen = "create" | "library" | "json" | "settings";
 type SettingsTab = "options" | "fields";
-type PromptCategory = "character" | "scenery" | "action";
+type PromptCategory = "character" | "scenery" | "action" | "animal";
 
 function readStoredScreen(): Screen {
   // Read navigation state before the first client render so refresh keeps the active screen.
@@ -47,7 +48,7 @@ function readStoredScreen(): Screen {
 function readStoredCategory(): PromptCategory {
   if (typeof window === "undefined") return "character";
   const stored = window.localStorage.getItem("prompt-manager-category");
-  return stored === "character" || stored === "scenery" || stored === "action" ? stored : "character";
+  return stored === "character" || stored === "scenery" || stored === "action" || stored === "animal" ? stored : "character";
 }
 
 type IconName =
@@ -75,6 +76,7 @@ type IconName =
   | "sun"
   | "moon"
   | "palette"
+  | "paw"
   | "diamond"
   | "grip"
   | "bulb"
@@ -131,6 +133,7 @@ function promptImagesFromForm(form: Record<string, string>): PromptImageUrls {
     character: form.image_url_character || form.image_url || "",
     scenery: form.image_url_scenery || "",
     action: form.image_url_action || "",
+    animal: form.image_url_animal || "",
   };
 }
 
@@ -140,12 +143,13 @@ function promptImagesFromRecord(value: Partial<PromptRecord> & { id?: string | n
     character: value.imageUrls?.character || value.data?.image_url_character || legacyImageUrl,
     scenery: value.imageUrls?.scenery || value.data?.image_url_scenery || "",
     action: value.imageUrls?.action || value.data?.image_url_action || "",
+    animal: value.imageUrls?.animal || value.data?.image_url_animal || "",
   };
 }
 
 function formWithPromptImages(prompt: PromptRecord): Record<string, string> {
   const imageUrls = promptImagesFromRecord(prompt);
-  return { ...prompt.data, image_url_character: imageUrls.character, image_url_scenery: imageUrls.scenery, image_url_action: imageUrls.action };
+  return { ...prompt.data, image_url_character: imageUrls.character, image_url_scenery: imageUrls.scenery, image_url_action: imageUrls.action, image_url_animal: imageUrls.animal };
 }
 
 function normalizePromptRecord(value: Partial<PromptRecord> & { id?: string | number; data?: Record<string, string> }): PromptRecord {
@@ -534,7 +538,188 @@ const groups: Group[] = [
   },
 ];
 
+groups.push(
+  {
+    key: "animal_subject",
+    category: "animal",
+    number: 1,
+    label: "Loài & Chủ thể (Species)",
+    shortLabel: "Loài & Chủ thể",
+    icon: "paw",
+    fields: [
+      { key: "animal_species", label: "Loài động vật", type: "select", optionGroup: "animal_subject", options: ["Sói", "Mèo", "Chó", "Ngựa", "Hươu", "Chim", "Sư tử"] },
+      { key: "animal_breed", label: "Giống / Biến thể", type: "text" },
+      { key: "animal_name", label: "Tên riêng (tùy chọn)", type: "text" },
+      { key: "animal_sex", label: "Giới tính", type: "select", optionGroup: "animal_subject", options: ["Đực", "Cái", "Không xác định"] },
+      { key: "animal_age", label: "Độ tuổi", type: "select", optionGroup: "animal_subject", options: ["Con non", "Trưởng thành", "Già"] },
+      { key: "animal_count", label: "Số lượng", type: "text" },
+    ],
+  },
+  {
+    key: "animal_appearance",
+    category: "animal",
+    number: 2,
+    label: "Ngoại hình & Giải phẫu",
+    shortLabel: "Ngoại hình & Giải phẫu",
+    icon: "person",
+    fields: [
+      { key: "animal_size", label: "Kích thước", type: "select", optionGroup: "animal_appearance", options: ["Nhỏ", "Trung bình", "Lớn", "Khổng lồ"] },
+      { key: "animal_body", label: "Dáng cơ thể", type: "text" },
+      { key: "animal_coat", label: "Bộ lông / Da", type: "text" },
+      { key: "animal_colors", label: "Màu sắc", type: "text" },
+      { key: "animal_markings", label: "Hoa văn / Dấu hiệu", type: "text" },
+      { key: "animal_eyes", label: "Mắt", type: "text" },
+      { key: "animal_ears", label: "Tai / Sừng", type: "text" },
+      { key: "animal_tail", label: "Đuôi", type: "text" },
+      { key: "animal_features", label: "Đặc điểm nổi bật", type: "text" },
+    ],
+  },
+  {
+    key: "animal_pose",
+    category: "animal",
+    number: 3,
+    label: "Tư thế & Biểu cảm",
+    shortLabel: "Tư thế & Biểu cảm",
+    icon: "person",
+    fields: [
+      { key: "animal_pose", label: "Tư thế", type: "text" },
+      { key: "animal_expression", label: "Biểu cảm / Trạng thái", type: "text" },
+      { key: "animal_gaze", label: "Hướng nhìn", type: "select", optionGroup: "animal_pose", options: ["Nhìn thẳng", "Nhìn sang trái", "Nhìn sang phải", "Nhìn lên", "Nhìn xuống"] },
+      { key: "animal_stance", label: "Dáng đứng / Di chuyển", type: "select", optionGroup: "animal_pose", options: ["Đứng vững", "Nằm nghỉ", "Đang chạy", "Đang bay", "Đang nhảy"] },
+      { key: "animal_action", label: "Hành động chính", type: "text" },
+    ],
+  },
+  {
+    key: "animal_habitat",
+    category: "animal",
+    number: 4,
+    label: "Môi trường sống (Habitat)",
+    shortLabel: "Môi trường sống",
+    icon: "image",
+    fields: [
+      { key: "animal_habitat", label: "Loại môi trường", type: "select", optionGroup: "animal_habitat", options: ["Rừng", "Đồng cỏ", "Sa mạc", "Núi", "Đại dương", "Bắc cực", "Đầm lầy"] },
+      { key: "animal_location", label: "Địa điểm cụ thể", type: "text" },
+      { key: "animal_terrain", label: "Địa hình", type: "text" },
+      { key: "animal_vegetation", label: "Thực vật xung quanh", type: "text" },
+      { key: "animal_time", label: "Thời gian", type: "select", optionGroup: "animal_habitat", options: ["Bình minh", "Ban ngày", "Hoàng hôn", "Ban đêm"] },
+      { key: "animal_weather", label: "Thời tiết", type: "select", optionGroup: "animal_habitat", options: ["Trời quang", "Mây nhẹ", "Mưa", "Tuyết", "Sương mù"] },
+    ],
+  },
+  {
+    key: "animal_behavior",
+    category: "animal",
+    number: 5,
+    label: "Hành vi & Tương tác",
+    shortLabel: "Hành vi & Tương tác",
+    icon: "workflow",
+    fields: [
+      { key: "animal_behavior", label: "Hành vi", type: "text" },
+      { key: "animal_interaction", label: "Tương tác với môi trường", type: "text" },
+      { key: "animal_companion", label: "Con vật / Chủ thể đi cùng", type: "text" },
+      { key: "animal_movement", label: "Chuyển động", type: "select", optionGroup: "animal_behavior", options: ["Tĩnh", "Chuyển động nhẹ", "Nhanh và mạnh", "Bay lượn"] },
+      { key: "animal_sound", label: "Âm thanh gợi ý", type: "text" },
+    ],
+  },
+  {
+    key: "animal_camera",
+    category: "animal",
+    number: 6,
+    label: "Camera & Bố cục",
+    shortLabel: "Camera & Bố cục",
+    icon: "camera",
+    fields: [
+      { key: "animal_shot", label: "Góc máy", type: "select", optionGroup: "animal_camera", options: ["Close-up", "Medium Shot", "Full body", "Wide Shot"] },
+      { key: "animal_angle", label: "Góc nhìn", type: "select", optionGroup: "animal_camera", options: ["Eye level", "Low angle", "Bird view", "Side view"] },
+      { key: "animal_aspect_ratio", label: "Tỷ lệ khung hình", type: "select", optionGroup: "animal_camera", options: ["16:9", "9:16", "1:1", "4:3"] },
+      { key: "animal_focus", label: "Điểm lấy nét", type: "select", optionGroup: "animal_camera", options: ["Đôi mắt", "Toàn thân", "Chuyển động", "Môi trường"] },
+      { key: "animal_depth", label: "Độ sâu trường ảnh", type: "select", optionGroup: "animal_camera", options: ["Shallow DOF", "Deep DOF"] },
+      { key: "animal_composition", label: "Bố cục", type: "select", optionGroup: "animal_camera", options: ["Rule of thirds", "Centered composition", "Leading lines", "Negative space"] },
+    ],
+  },
+  {
+    key: "animal_style",
+    category: "animal",
+    number: 7,
+    label: "Phong cách & Ánh sáng",
+    shortLabel: "Phong cách & Ánh sáng",
+    icon: "palette",
+    fields: [
+      { key: "animal_style", label: "Phong cách", type: "select", optionGroup: "animal_style", options: ["Wildlife Photography", "Documentary", "Cinematic", "Fantasy", "Watercolor", "3D Animation"] },
+      { key: "animal_palette", label: "Bảng màu", type: "text" },
+      { key: "animal_lighting", label: "Ánh sáng", type: "select", optionGroup: "animal_style", options: ["Golden Hour", "Ánh sáng tự nhiên", "Ánh trăng", "Ánh sáng kịch tính", "Soft Light"] },
+      { key: "animal_mood", label: "Không khí / Tâm trạng", type: "text" },
+      { key: "animal_texture", label: "Độ chân thực kết cấu", type: "text" },
+    ],
+  },
+  {
+    key: "animal_quality",
+    category: "animal",
+    number: 8,
+    label: "Chất lượng & Ràng buộc",
+    shortLabel: "Chất lượng & Ràng buộc",
+    icon: "diamond",
+    fields: [
+      { key: "animal_resolution", label: "Độ phân giải", type: "select", optionGroup: "animal_quality", options: ["8K", "4K", "2K"] },
+      { key: "animal_detail", label: "Mức độ chi tiết", type: "select", optionGroup: "animal_quality", options: ["Cao", "Vừa", "Thấp"] },
+      { key: "animal_quality", label: "Chất lượng", type: "select", optionGroup: "animal_quality", options: ["Ultra High Quality", "High Quality", "Masterpiece"] },
+      { key: "animal_negative", label: "Negative prompt", type: "text" },
+      { key: "animal_background", label: "Yêu cầu nền / Bổ sung", type: "text" },
+    ],
+  },
+);
+
+const animalSuggestedForm: Record<string, string> = {
+  animal_species: "Sói xám",
+  animal_breed: "Sói Bắc Mỹ",
+  animal_name: "",
+  animal_sex: "Không xác định",
+  animal_age: "Trưởng thành",
+  animal_count: "1",
+  animal_size: "Lớn",
+  animal_body: "Cơ thể săn chắc, chân dài",
+  animal_coat: "Lông dày, mềm",
+  animal_colors: "Xám bạc, trắng",
+  animal_markings: "Mặt nạ trắng, lưng sẫm",
+  animal_eyes: "Vàng hổ phách",
+  animal_ears: "Tai dựng",
+  animal_tail: "Đuôi dài rậm",
+  animal_features: "Ánh mắt cảnh giác, răng nanh rõ",
+  animal_pose: "Đứng trên bốn chân",
+  animal_expression: "Tò mò, cảnh giác",
+  animal_gaze: "Nhìn về phía trước",
+  animal_stance: "Tư thế vững vàng",
+  animal_action: "Đang bước chậm",
+  animal_habitat: "Rừng thông hoang dã",
+  animal_location: "Bìa rừng phủ tuyết",
+  animal_terrain: "Đất đá và tuyết mỏng",
+  animal_vegetation: "Cây thông, bụi thấp",
+  animal_time: "Hoàng hôn",
+  animal_weather: "Sương mù nhẹ",
+  animal_behavior: "Theo dõi môi trường xung quanh",
+  animal_interaction: "Tương tác tự nhiên với môi trường",
+  animal_companion: "",
+  animal_movement: "Chuyển động tự nhiên",
+  animal_sound: "Tiếng gầm khẽ",
+  animal_shot: "Medium Shot",
+  animal_angle: "Eye level",
+  animal_aspect_ratio: "16:9",
+  animal_focus: "Đôi mắt",
+  animal_depth: "Shallow DOF",
+  animal_composition: "Rule of thirds",
+  animal_style: "Wildlife Photography",
+  animal_palette: "Xám lạnh, xanh rừng, trắng tuyết",
+  animal_lighting: "Golden Hour",
+  animal_mood: "Hoang dã, hùng vĩ",
+  animal_texture: "Chi tiết lông chân thực",
+  animal_resolution: "8K",
+  animal_detail: "Cao",
+  animal_quality: "Ultra High Quality",
+  animal_negative: "blur, low quality, deformed anatomy, extra limbs, watermark, text",
+  animal_background: "Phông nền tự nhiên, không vật thể nhân tạo",
+};
+
 const defaultForm: Record<string, string> = {
+  ...animalSuggestedForm,
   name: "David",
   age: "Thiếu niên",
   gender: "Nam",
@@ -682,12 +867,21 @@ const expandedOptionLists: Record<string, string[]> = {
   action_timing: ["Khoảnh khắc kéo ná", "Chuẩn bị ra đòn", "Lấy đà", "Viên đá rời ná", "Khoảnh khắc va chạm", "Đòn đánh mạnh nhất", "Goliát ngã xuống", "Đối tượng lùi lại", "Bụi tan dần"],
   action_prop: ["Tay phải", "Tay trái", "Hai tay"],
   action_effects: ["Làm mờ chuyển động nhẹ", "Vệt chuyển động rõ", "Không hiệu ứng", "Bụi bay khi va chạm", "Tia sáng", "Mảnh vỡ", "Không có"],
+  animal_subject: ["Sói", "Mèo", "Chó", "Ngựa", "Hươu", "Chim", "Sư tử", "Đực", "Cái", "Không xác định", "Con non", "Trưởng thành", "Già"],
+  animal_appearance: ["Nhỏ", "Trung bình", "Lớn", "Khổng lồ"],
+  animal_pose: ["Nhìn thẳng", "Nhìn sang trái", "Nhìn sang phải", "Nhìn lên", "Nhìn xuống", "Đứng vững", "Nằm nghỉ", "Đang chạy", "Đang bay", "Đang nhảy"],
+  animal_habitat: ["Rừng", "Đồng cỏ", "Sa mạc", "Núi", "Đại dương", "Bắc cực", "Đầm lầy", "Bình minh", "Ban ngày", "Hoàng hôn", "Ban đêm", "Trời quang", "Mây nhẹ", "Mưa", "Tuyết", "Sương mù"],
+  animal_behavior: ["Tĩnh", "Chuyển động nhẹ", "Nhanh và mạnh", "Bay lượn"],
+  animal_camera: ["Close-up", "Medium Shot", "Full body", "Wide Shot", "Eye level", "Low angle", "Bird view", "Side view", "16:9", "9:16", "1:1", "4:3", "Đôi mắt", "Toàn thân", "Chuyển động", "Môi trường", "Shallow DOF", "Deep DOF", "Rule of thirds", "Centered composition", "Leading lines", "Negative space"],
+  animal_style: ["Wildlife Photography", "Documentary", "Cinematic", "Fantasy", "Watercolor", "3D Animation", "Golden Hour", "Ánh sáng tự nhiên", "Ánh trăng", "Ánh sáng kịch tính", "Soft Light"],
+  animal_quality: ["8K", "4K", "2K", "Cao", "Vừa", "Thấp", "Ultra High Quality", "High Quality", "Masterpiece"],
 };
 
 const promptCategories: { key: PromptCategory; label: string; icon: IconName }[] = [
   { key: "character", label: "Tạo nhân vật", icon: "person" },
   { key: "scenery", label: "Tạo cảnh vật", icon: "image" },
   { key: "action", label: "Tạo hành động", icon: "workflow" },
+  { key: "animal", label: "Tạo động vật", icon: "paw" },
 ];
 
 const iconComponents: Record<IconName, LucideIcon> = {
@@ -715,6 +909,7 @@ const iconComponents: Record<IconName, LucideIcon> = {
   sun: Sun,
   moon: Moon,
   palette: Palette,
+  paw: PawPrint,
   diamond: Diamond,
   grip: GripVertical,
   bulb: Lightbulb,
@@ -878,7 +1073,7 @@ function GroupForm({ group, form, onUpdate, settingsOptions }: { group: Group; f
 }
 
 function makePrompt(form: Record<string, string>, category: PromptCategory | "all" = "all") {
-  if (category === "all") return [makePrompt(form, "character"), makePrompt(form, "scenery"), makePrompt(form, "action")].join(" ");
+  if (category === "all") return [makePrompt(form, "character"), makePrompt(form, "scenery"), makePrompt(form, "action"), makePrompt(form, "animal")].join(" ");
 
   if (category === "character") {
     const character = `Character: ${form.name || "a character"}, ${form.age || "young"}, ${form.gender || "unspecified"}; ${form.appearance || "distinctive appearance"}, ${form.expression || "expressive mood"}, ${form.pose || "natural pose"}. ${form.hair_style || form.hair || "distinctive hair"}, ${form.eye_color || form.eyes || "expressive eyes"}, ${form.skin_tone || "natural skin"}.`;
@@ -889,6 +1084,18 @@ function makePrompt(form: Record<string, string>, category: PromptCategory | "al
     const style = `Style: ${form.style || "cinematic style"}, ${form.reference || "cinematic reference"}, ${form.rendering || "detailed rendering"}, ${form.texture || "rich textures"}, ${form.mood || "evocative mood"}.`;
     const quality = `Quality: ${form.detail || "high detail"}, ${form.resolution || "8K"}, ${form.quality || "high quality"}, ${form.sharpness || "sharp focus"}, ${form.hdr || "high dynamic range"}, ${form.render_engine || "advanced rendering"}.${form.negative ? ` Avoid ${form.negative}.` : ""} ${form.guidance || ""}`;
     return `${character} ${clothing} ${prop} ${camera} ${lighting} ${style} ${quality}`.trim();
+  }
+
+  if (category === "animal") {
+    const subject = `Animal: ${form.animal_species || "a wild animal"}, ${form.animal_breed || "distinctive breed"}, ${form.animal_age || "adult"}, ${form.animal_sex || "unspecified"}${form.animal_name ? `, named ${form.animal_name}` : ""}.`;
+    const appearance = `Appearance: ${form.animal_size || "natural size"}, ${form.animal_body || "well-proportioned body"}, ${form.animal_coat || "detailed coat or skin"}, ${form.animal_colors || "natural colors"}, ${form.animal_markings || "distinctive markings"}, ${form.animal_eyes || "expressive eyes"}, ${form.animal_ears || "natural ears or horns"}, ${form.animal_tail || "natural tail"}, ${form.animal_features || "recognizable features"}.`;
+    const pose = `Pose and expression: ${form.animal_pose || "a natural pose"}, ${form.animal_expression || "alert expression"}, ${form.animal_gaze || "looking forward"}, ${form.animal_stance || "stable stance"}, ${form.animal_action || "moving naturally"}.`;
+    const habitat = `Habitat: ${form.animal_habitat || "a natural habitat"}, ${form.animal_location || "a cinematic location"}, ${form.animal_terrain || "layered terrain"}, ${form.animal_vegetation || "surrounding vegetation"}, ${form.animal_time || "golden hour"}, ${form.animal_weather || "atmospheric weather"}.`;
+    const behavior = `Behavior: ${form.animal_behavior || "natural animal behavior"}, ${form.animal_interaction || "interacting with the environment"}, ${form.animal_movement || "natural movement"}${form.animal_companion ? `, accompanied by ${form.animal_companion}` : ""}${form.animal_sound ? `. Sound suggestion: ${form.animal_sound}.` : ""}`;
+    const camera = `Camera: ${form.animal_shot || "Medium Shot"}, ${form.animal_angle || "eye level"}, ${form.animal_aspect_ratio || "16:9"}, focus on ${form.animal_focus || "the eyes"}, ${form.animal_depth || "shallow depth of field"}, ${form.animal_composition || "balanced composition"}.`;
+    const style = `Style and lighting: ${form.animal_style || "wildlife photography"}, ${form.animal_palette || "natural colors"}, ${form.animal_lighting || "natural light"}, ${form.animal_mood || "wild and majestic mood"}, ${form.animal_texture || "realistic texture"}.`;
+    const quality = `Quality: ${form.animal_detail || "high detail"}, ${form.animal_resolution || "8K"}, ${form.animal_quality || "high quality"}${form.animal_negative ? `. Avoid ${form.animal_negative}.` : ""}${form.animal_background ? ` ${form.animal_background}.` : ""}`;
+    return `${subject} ${appearance} ${pose} ${habitat} ${behavior}. ${camera} ${style} ${quality}`.trim();
   }
 
   if (category === "scenery") {
@@ -926,6 +1133,14 @@ function makeJson(form: Record<string, string>) {
     lighting: { type: form.type, direction: form.direction, intensity: form.intensity, source: form.source, temperature: form.temperature, contrast: form.contrast },
     style: { style: form.style, detail: form.detail, palette: form.palette, reference: form.reference, rendering: form.rendering, texture: form.texture, mood: form.mood },
     quality: { resolution: form.resolution, quality: form.quality, negative_prompt: form.negative, sharpness: form.sharpness, hdr: form.hdr, render_engine: form.render_engine, guidance: form.guidance },
+    animal_subject: { species: form.animal_species, breed: form.animal_breed, name: form.animal_name, sex: form.animal_sex, age: form.animal_age, count: form.animal_count },
+    animal_appearance: { size: form.animal_size, body: form.animal_body, coat: form.animal_coat, colors: form.animal_colors, markings: form.animal_markings, eyes: form.animal_eyes, ears: form.animal_ears, tail: form.animal_tail, features: form.animal_features },
+    animal_pose: { pose: form.animal_pose, expression: form.animal_expression, gaze: form.animal_gaze, stance: form.animal_stance, action: form.animal_action },
+    animal_habitat: { habitat: form.animal_habitat, location: form.animal_location, terrain: form.animal_terrain, vegetation: form.animal_vegetation, time: form.animal_time, weather: form.animal_weather },
+    animal_behavior: { behavior: form.animal_behavior, interaction: form.animal_interaction, companion: form.animal_companion, movement: form.animal_movement, sound: form.animal_sound },
+    animal_camera: { shot: form.animal_shot, angle: form.animal_angle, aspect_ratio: form.animal_aspect_ratio, focus: form.animal_focus, depth: form.animal_depth, composition: form.animal_composition },
+    animal_style: { style: form.animal_style, palette: form.animal_palette, lighting: form.animal_lighting, mood: form.animal_mood, texture: form.animal_texture },
+    animal_quality: { resolution: form.animal_resolution, detail: form.animal_detail, quality: form.animal_quality, negative_prompt: form.animal_negative, background: form.animal_background },
     action: { type: form.action_type, intensity: form.action_intensity, main_action: form.main_action, details: form.action_details, result: form.action_result },
     poses: { character_pose: form.character_pose, character_expression: form.character_expression, target_pose: form.target_pose, target_expression: form.target_expression },
     movement_direction: { character: form.character_direction, target: form.target_direction, camera_follow: form.action_camera },
@@ -1006,7 +1221,7 @@ function LibraryView({ prompts, search, setSearch, selected, onSelect, onDelete,
 
 function PromptDetail({ prompt }: { prompt: PromptRecord | null }) {
   if (!prompt) return <div className="detail-column"><div className="panel detail-panel detail-empty"><div className="panel-heading"><h2>CHI TIẾT PROMPT</h2></div><p>Chưa có prompt để hiển thị. Hãy tải dữ liệu từ Google Sheet hoặc lưu prompt mới.</p></div></div>;
-  const imageCategories = (["character", "scenery", "action"] as PromptCategory[]).filter((category) => prompt.imageUrls?.[category]);
+  const imageCategories = (["character", "scenery", "action", "animal"] as PromptCategory[]).filter((category) => prompt.imageUrls?.[category]);
   return <div className="detail-column"><div className="panel detail-panel"><div className="panel-heading"><h2>CHI TIẾT PROMPT</h2></div><h3>{prompt.title} <span className="ratio-pill">{prompt.ratio}</span></h3><div className="detail-meta"><span>Chủ đề: &nbsp;{prompt.topic}</span><span>Phong cách: &nbsp;{prompt.style}</span><span>Tạo lúc: &nbsp;{prompt.created}</span></div><strong>Mô tả ngắn</strong><p>{prompt.description}</p>{imageCategories.length > 0 && <div className="saved-images">{imageCategories.map((category) => { const imageUrl = prompt.imageUrls?.[category] || ""; const categoryLabel = promptCategories.find((item) => item.key === category)?.label || category; return <div className="saved-image" key={category}><strong className="saved-image-label">{categoryLabel}</strong><img src={imageUrl} alt={`Hình ảnh ${categoryLabel} của ${prompt.title}`} /><a href={imageUrl} target="_blank" rel="noreferrer">{imageUrl}</a></div>; })}</div>}</div><div className="panel detail-json"><div className="panel-heading heading-actions"><h2>XEM TRƯỚC JSON <span className="valid-pill">✓ Hợp lệ</span></h2><button className="primary-button small-button"><Icon name="copy" size={17} />Copy JSON</button></div><JsonPreview form={prompt.data} /></div><button className="panel edit-information"><Icon name="edit" size={18} />Chỉnh sửa thông tin</button></div>;
 }
 
@@ -1061,21 +1276,32 @@ export default function Home() {
   const updateForm = (key: string, value: string) => setForm((current) => ({ ...current, [key]: value }));
   const resetPromptForm = () => { setForm({ ...blankForm }); setEditingPromptId(null); setSelectedPrompt(null); setFormResetToken((current) => current + 1); };
   const navigateToScreen = (nextScreen: Screen) => { setScreen(nextScreen); try { window.localStorage.setItem("prompt-manager-screen", nextScreen); } catch { /* localStorage may be unavailable in private browsing */ } };
+  const selectPromptCategory = (nextCategory: PromptCategory) => {
+    setActiveCategory(nextCategory);
+    if (nextCategory === "animal") {
+      setForm((current) => {
+        const hasAnimalInput = Object.keys(animalSuggestedForm).some((key) => current[key]?.trim());
+        return hasAnimalInput ? current : { ...current, ...animalSuggestedForm };
+      });
+    }
+  };
   const savePrompt = () => {
     const imageUrls = promptImagesFromForm(form);
     const existingPrompt = editingPromptId === null ? undefined : prompts.find((prompt) => prompt.id === editingPromptId);
+    const isAnimal = activeCategory === "animal";
+    const promptSubject = isAnimal ? (form.animal_name || form.animal_species || "Động vật") : (form.name || "Prompt mới");
     const savedPrompt: PromptRecord = {
       id: existingPrompt?.id || Date.now(),
-      title: `${form.name || "Prompt mới"} - ${form.time || "Bản nháp"}`,
-      subject: form.name || "Chưa đặt tên",
-      topic: "Nhân vật",
-      style: form.style?.split(" /")[0] || "Realistic",
-      ratio: form.aspect_ratio || "16:9",
+      title: `${promptSubject} - ${isAnimal ? (form.animal_time || "Bản nháp") : (form.time || "Bản nháp")}`,
+      subject: promptSubject,
+      topic: promptCategories.find((category) => category.key === activeCategory)?.label || "Prompt",
+      style: isAnimal ? (form.animal_style || "Wildlife Photography") : (form.style?.split(" /")[0] || "Realistic"),
+      ratio: isAnimal ? (form.animal_aspect_ratio || "16:9") : (form.aspect_ratio || "16:9"),
       created: existingPrompt?.created || new Date().toLocaleString("vi-VN"),
-      description: makePrompt(form),
-      imageUrl: imageUrls.character || imageUrls.scenery || imageUrls.action,
+      description: makePrompt(form, activeCategory),
+      imageUrl: imageUrls.character || imageUrls.scenery || imageUrls.action || imageUrls.animal,
       imageUrls,
-      data: { ...form, image_url_character: imageUrls.character, image_url_scenery: imageUrls.scenery, image_url_action: imageUrls.action },
+      data: { ...form, image_url_character: imageUrls.character, image_url_scenery: imageUrls.scenery, image_url_action: imageUrls.action, image_url_animal: imageUrls.animal },
     };
     setPrompts((current) => existingPrompt ? current.map((prompt) => prompt.id === existingPrompt.id ? savedPrompt : prompt) : [savedPrompt, ...current]);
     setSelectedPrompt(savedPrompt);
@@ -1121,8 +1347,8 @@ export default function Home() {
       setPrompts(nextPrompts);
       setSelectedPrompt(nextPrompts[0] || null);
       setEditingPromptId(null);
-      if (remote.options) setOptions(remote.options);
-      if (remote.fields) setFields(remote.fields);
+      if (remote.options) setOptions((current) => ({ ...current, ...remote.options }));
+      if (remote.fields) setFields((current) => ({ ...current, ...remote.fields }));
       setSyncState("success");
       showToast(`Đã tải ${nextPrompts.length} prompt từ Google Sheet`);
     } catch (error) {
@@ -1139,5 +1365,5 @@ export default function Home() {
   const openPromptForEditing = (prompt: PromptRecord) => { setSelectedPrompt(prompt); setForm(formWithPromptImages(prompt)); setEditingPromptId(prompt.id); navigateToScreen("create"); };
   const openNewPrompt = (nextScreen: Screen, resetForm = false) => { if (nextScreen === "create" && resetForm) resetPromptForm(); navigateToScreen(nextScreen); };
   const content = screen === "create" ? <CreateView form={form} onUpdate={updateForm} prompts={prompts} onNavigate={openNewPrompt} configuredGroups={configuredGroups} settingsOptions={options} onSelectPrompt={openPromptForEditing} activeCategory={activeCategory} resetToken={formResetToken} /> : screen === "library" ? <LibraryView prompts={prompts} search={search} setSearch={setSearch} selected={filteredSelected} onSelect={setSelectedPrompt} onDelete={(id) => { setPrompts((current) => current.filter((prompt) => prompt.id !== id)); if (editingPromptId === id) resetPromptForm(); showToast("Đã xóa prompt"); }} onEdit={openPromptForEditing} onCopy={(prompt) => { setPrompts((current) => [{ ...prompt, id: Date.now(), title: `${prompt.title} (bản sao)` }, ...current]); showToast("Đã sao chép prompt"); }} syncState={syncState} /> : screen === "settings" ? <SettingsView tab={settingsTab} setTab={setSettingsTab} category={settingsCategory} setCategory={setSettingsCategory} selectedGroup={selectedGroup} setSelectedGroup={setSelectedGroup} options={options} setOptions={setOptions} fields={fields} setFields={setFields} /> : <JsonView form={form} onImport={importJson} />;
-  return <div className="app-shell"><Sidebar screen={screen} onNavigate={openNewPrompt} activeCategory={activeCategory} onCategoryChange={setActiveCategory} /><main className="main-area"><Toolbar onImport={importJson} onSave={savePrompt} onSaveToCloud={saveToCloud} onClear={clearAll} onSync={loadFromCloud} syncState={syncState} /><div className="content-area">{content}</div><footer className="app-footer">Prompt Manager · Quản lý & tái sử dụng prompt</footer></main>{toast && <div className="toast">{toast}</div>}</div>;
+  return <div className="app-shell"><Sidebar screen={screen} onNavigate={openNewPrompt} activeCategory={activeCategory} onCategoryChange={selectPromptCategory} /><main className="main-area"><Toolbar onImport={importJson} onSave={savePrompt} onSaveToCloud={saveToCloud} onClear={clearAll} onSync={loadFromCloud} syncState={syncState} /><div className="content-area">{content}</div><footer className="app-footer">Prompt Manager · Quản lý & tái sử dụng prompt</footer></main>{toast && <div className="toast">{toast}</div>}</div>;
 }
