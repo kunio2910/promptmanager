@@ -1,6 +1,7 @@
 "use client";
 
 import { ChangeEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import PromptLibraryView from "./PromptLibraryView";
 import {
   ArrowRight,
   Camera,
@@ -10,6 +11,7 @@ import {
   Diamond,
   Download,
   Eye,
+  ArrowUpRight,
   FileJson2,
   FolderOpen,
   GripVertical,
@@ -40,9 +42,9 @@ type PromptCategory = "character" | "scenery" | "action" | "animal";
 
 function readStoredScreen(): Screen {
   // Read navigation state before the first client render so refresh keeps the active screen.
-  if (typeof window === "undefined") return "create";
+  if (typeof window === "undefined") return "library";
   const stored = window.localStorage.getItem("prompt-manager-screen");
-  return stored === "create" || stored === "library" || stored === "json" || stored === "settings" ? stored : "create";
+  return stored === "create" || stored === "library" || stored === "json" || stored === "settings" ? stored : "library";
 }
 
 function readStoredCategory(): PromptCategory {
@@ -111,6 +113,11 @@ type PromptRecord = {
   ratio: string;
   created: string;
   description: string;
+  category?: PromptCategory;
+  notes?: string;
+  tags?: string[];
+  favorite?: boolean;
+  updated?: string;
   imageUrl?: string;
   imageUrls?: Partial<Record<PromptCategory, string>>;
   data: Record<string, string>;
@@ -149,7 +156,16 @@ function promptImagesFromRecord(value: Partial<PromptRecord> & { id?: string | n
 
 function formWithPromptImages(prompt: PromptRecord): Record<string, string> {
   const imageUrls = promptImagesFromRecord(prompt);
-  return { ...prompt.data, image_url_character: imageUrls.character, image_url_scenery: imageUrls.scenery, image_url_action: imageUrls.action, image_url_animal: imageUrls.animal };
+  return { ...prompt.data, prompt_title: prompt.title, prompt_notes: prompt.notes || "", prompt_tags: (prompt.tags || []).join(", "), image_url_character: imageUrls.character, image_url_scenery: imageUrls.scenery, image_url_action: imageUrls.action, image_url_animal: imageUrls.animal };
+}
+
+function categoryFromPrompt(prompt: PromptRecord): PromptCategory {
+  if (prompt.category) return prompt.category;
+  const topic = prompt.topic.toLowerCase();
+  if (topic.includes("cảnh") || topic.includes("scener")) return "scenery";
+  if (topic.includes("hành động") || topic.includes("action")) return "action";
+  if (topic.includes("động vật") || topic.includes("animal")) return "animal";
+  return "character";
 }
 
 function normalizePromptRecord(value: Partial<PromptRecord> & { id?: string | number; data?: Record<string, string> }): PromptRecord {
@@ -163,6 +179,11 @@ function normalizePromptRecord(value: Partial<PromptRecord> & { id?: string | nu
     ratio: value.ratio || "16:9",
     created: value.created || new Date().toLocaleString("vi-VN"),
     description: value.description || "",
+    category: value.category || ((["character", "scenery", "action", "animal"] as string[]).includes(value.data?.prompt_category || "") ? value.data?.prompt_category as PromptCategory : undefined),
+    notes: value.notes || value.data?.prompt_notes || "",
+    tags: Array.isArray(value.tags) ? value.tags : (value.data?.prompt_tags || "").split(",").map((tag) => tag.trim()).filter(Boolean),
+    favorite: Boolean(value.favorite || value.data?.prompt_favorite === "true"),
+    updated: value.updated || value.created || "",
     imageUrl: value.imageUrl || imageUrls.character,
     imageUrls,
     data: value.data || {},
@@ -172,7 +193,7 @@ function normalizePromptRecord(value: Partial<PromptRecord> & { id?: string | nu
 async function loadCloudData(config: CloudSyncConfig) {
   const url = new URL(config.apiUrl);
   url.searchParams.set("action", "load");
-  const response = await fetch(url.toString(), { cache: "no-store" });
+  const response = await fetch(url.toString(), { cache: "no-store", signal: AbortSignal.timeout(12000) });
   const payload = await response.json() as { ok?: boolean; error?: string; prompts?: Partial<PromptRecord>[]; options?: Record<string, string[]>; fields?: Record<string, FieldConfig[]> };
   if (!response.ok || !payload.ok) throw new Error(payload.error || "Không thể tải dữ liệu từ Google Sheet");
   return payload;
@@ -186,6 +207,7 @@ async function syncCloudData(config: CloudSyncConfig, prompts: PromptRecord[], o
     method: "POST",
     headers: { "Content-Type": "text/plain;charset=utf-8" },
     body: JSON.stringify({ action: "sync", prompts, options, fields }),
+    signal: AbortSignal.timeout(12000),
   });
   const payload = await response.json() as { ok?: boolean; error?: string; prompts?: Partial<PromptRecord>[]; options?: Record<string, string[]>; fields?: Record<string, FieldConfig[]> };
   if (!response.ok || !payload.ok) throw new Error(payload.error || "Không thể đồng bộ với Google Sheet");
@@ -838,6 +860,13 @@ const blankForm: Record<string, string> = Object.fromEntries(Object.keys(default
 
 const initialPrompts: PromptRecord[] = [];
 
+function readCachedPrompts(): PromptRecord[] {
+  try {
+    const parsed: unknown = JSON.parse(window.localStorage.getItem("prompt-manager-prompts") || "[]");
+    return Array.isArray(parsed) ? parsed.map((item) => normalizePromptRecord(item)) : [];
+  } catch { return []; }
+}
+
 const optionLists: Record<string, string[]> = {
   subject: ["David", "Moses (Môsê)", "Jesus (Chúa Giêsu)", "Noah (Nô-ê)", "Saint Joseph (Thánh Giuse)", "Angel (Thiên thần)", "Shepherd (Người chăn chiên)", "King (Vua)"],
   clothing: ["Áo choàng chăn chiên", "Giáp", "Áo sơ mi", "Váy", "Quần", "Giày", "Khăn choàng", "Mũ", "Găng tay", "Trang sức", "Phụ kiện", "Màu sắc", "Chất liệu"],
@@ -884,6 +913,14 @@ const promptCategories: { key: PromptCategory; label: string; icon: IconName }[]
   { key: "animal", label: "Tạo động vật", icon: "paw" },
 ];
 
+type StarterTemplate = { category: PromptCategory; title: string; subtitle: string; tags: string[]; note: string; data: Record<string, string> };
+const starterTemplates: StarterTemplate[] = [
+  { category: "character", title: "Chân dung nhân vật", subtitle: "Xây dựng diện mạo, trang phục và cảm xúc cho nhân vật.", tags: ["Nhân vật", "Chân dung"], note: "Bắt đầu từ chủ thể, sau đó thêm ánh sáng và góc máy.", data: { name: "Nhân vật chính", appearance: "Chân dung giàu biểu cảm", style: "Cinematic" } },
+  { category: "scenery", title: "Khung cảnh điện ảnh", subtitle: "Lưu bầu không khí, bố cục và ánh sáng của một cảnh.", tags: ["Cảnh vật", "Điện ảnh"], note: "Mô tả địa điểm và thời điểm để định hình cảm xúc.", data: { location: "Thung lũng yên bình", scene: "Nắng cuối ngày lướt qua cảnh vật", scenery_style: "Cinematic" } },
+  { category: "action", title: "Khoảnh khắc chuyển động", subtitle: "Phác họa hành động, nhịp điệu và điểm nhấn thị giác.", tags: ["Hành động", "Chuyển động"], note: "Nêu rõ hành động chính và góc máy để tạo nhịp kể.", data: { main_action: "Khoảnh khắc chuyển động", action_details: "Chuyển động tự nhiên, rõ điểm nhấn" } },
+  { category: "animal", title: "Thế giới hoang dã", subtitle: "Ghi lại môi trường sống và đặc điểm của động vật.", tags: ["Động vật", "Thiên nhiên"], note: "Bắt đầu với loài vật, tập tính và môi trường xung quanh.", data: { animal_name: "Cáo đỏ", animal_habitat: "Rừng cây yên tĩnh", animal_style: "Wildlife Photography" } },
+];
+
 const iconComponents: Record<IconName, LucideIcon> = {
   spark: Sparkles,
   folder: FolderOpen,
@@ -921,66 +958,22 @@ function Icon({ name, size = 18, strokeWidth = 1.8 }: { name: IconName; size?: n
   return <IconComponent className={`icon icon-${name}`} size={size} strokeWidth={strokeWidth} aria-hidden="true" />;
 }
 
-function Stepper({ current }: { current: number }) {
-  const steps = ["Nhập thông tin", "Xuất JSON", "Sinh prompt (AI Tool)", "Lưu lại"];
-  return (
-    <div className="stepper">
-      {steps.map((step, index) => (
-        <div className="step-wrap" key={step}>
-          <div className={`step ${current === index + 1 ? "active" : ""}`}>
-            <span className="step-number">{index + 1}</span>
-            <span>{step}</span>
-          </div>
-          {index < steps.length - 1 && <span className="step-arrow">→</span>}
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function CloudSyncDialog({ config, syncState, onClose, onSaveAndSync }: { config: CloudSyncConfig; syncState: CloudSyncState; onClose: () => void; onSaveAndSync: (config: CloudSyncConfig) => void }) {
-  const isBusy = syncState === "saving" || syncState === "loading";
-  return (
-    <div className="sync-backdrop" role="presentation">
-      <div className="sync-dialog" role="dialog" aria-modal="true" aria-labelledby="sync-dialog-title">
-        <div className="panel-heading"><h2 id="sync-dialog-title"><Icon name="cloud" size={20} /> Google Sheet</h2><button className="dialog-close" onClick={onClose} aria-label="Đóng">×</button></div>
-        <p className="sync-description">Chế độ công khai đã bật. Website sẽ tự động đọc và đồng bộ dữ liệu với Google Sheet mà không cần nhập API Token.</p>
-        <div className="sync-public-url"><span>Apps Script Web App</span><code>{config.apiUrl}</code></div>
-        <div className="sync-dialog-actions"><button className="outline-button" onClick={onClose} disabled={isBusy}>Đóng</button><button className="primary-button" onClick={() => onSaveAndSync(config)} disabled={isBusy}><Icon name="cloud" size={18} />{isBusy ? "Đang đồng bộ..." : "Đồng bộ ngay"}</button></div>
-      </div>
-    </div>
-  );
-  /*
-  const isBusy = syncState === "saving" || syncState === "loading";
-  return (
-    <div className="sync-backdrop" role="presentation">
-      <div className="sync-dialog" role="dialog" aria-modal="true" aria-labelledby="sync-dialog-title">
-        <div className="panel-heading"><h2 id="sync-dialog-title"><Icon name="cloud" size={20} /> Google Sheet</h2><button className="dialog-close" onClick={onClose} aria-label="Đóng">×</button></div>
-        <p className="sync-description">Nhập URL Web App và API Token đã tạo trong Google Apps Script. Token chỉ được lưu trên trình duyệt này.</p>
-        <label className="sync-field"><span>URL Apps Script Web App</span><input value={draft.apiUrl} onChange={(event) => setDraft((current) => ({ ...current, apiUrl: event.target.value }))} placeholder="https://script.google.com/macros/s/.../exec" /></label>
-        <label className="sync-field"><span>API Token</span><input type="password" value={draft.token} onChange={(event) => setDraft((current) => ({ ...current, token: event.target.value }))} placeholder="Nhập API Token trong Apps Script" /></label>
-        <div className="sync-dialog-actions"><button className="outline-button" onClick={onClose} disabled={isBusy}>Hủy</button><button className="primary-button" onClick={() => onSaveAndSync(draft)} disabled={isBusy || !draft.apiUrl.trim() || !draft.token.trim()}><Icon name="cloud" size={18} />{isBusy ? "Đang đồng bộ..." : "Lưu và đồng bộ"}</button></div>
-      </div>
-    </div>
-  );
-  */
-}
-
 function Sidebar({ screen, onNavigate, activeCategory, onCategoryChange }: { screen: Screen; onNavigate: (screen: Screen, resetForm?: boolean) => void; activeCategory: PromptCategory; onCategoryChange: (category: PromptCategory) => void }) {
   const nav = [
-    { key: "create" as Screen, icon: "folder" as IconName, label: "Nhập & tạo prompt" },
     { key: "library" as Screen, icon: "library" as IconName, label: "Thư viện prompt" },
-    { key: "json" as Screen, icon: "json" as IconName, label: "Xuất / Nhập JSON" },
+    { key: "create" as Screen, icon: "spark" as IconName, label: "Trình tạo prompt" },
+    { key: "json" as Screen, icon: "json" as IconName, label: "Dữ liệu JSON" },
     { key: "settings" as Screen, icon: "settings" as IconName, label: "Cài đặt" },
   ];
   return (
     <aside className="sidebar">
       <div className="brand">
-        <div className="brand-mark"><Icon name="spark" size={40} /></div>
-        <div><div className="brand-title">Prompt Manager</div><div className="brand-subtitle">Quản lý & tái sử dụng prompt</div></div>
+        <div className="brand-mark"><Icon name="spark" size={25} /></div>
+        <div><div className="brand-title">prompt<span>space.</span></div><div className="brand-subtitle">YOUR CREATIVE WORKSPACE</div></div>
       </div>
       <div className="sidebar-content">
-        <button className="primary-button new-prompt" onClick={() => onNavigate("create", true)}><Icon name="plus" size={25} />Tạo prompt mới</button>
+        <button className="primary-button new-prompt" onClick={() => onNavigate("create", true)}><Icon name="plus" size={19} />Tạo prompt mới <ArrowUpRight size={17} /></button>
+        <div className="sidebar-section-label">KHÔNG GIAN CỦA BẠN</div>
         <nav className="main-nav">
           {nav.map((item) => <div className="nav-group" key={item.key}>
             <button className={`nav-item ${screen === item.key ? "selected" : ""}`} onClick={() => onNavigate(item.key)}><Icon name={item.icon} size={20} /><span>{item.label}</span></button>
@@ -988,18 +981,17 @@ function Sidebar({ screen, onNavigate, activeCategory, onCategoryChange }: { scr
           </div>)}
         </nav>
         <div className="quick-guide">
-          <div className="guide-title"><Icon name="bulb" size={20} />Hướng dẫn nhanh</div>
-          <p>1. Nhập thông tin vào các mục</p>
-          <p>2. Xuất file JSON</p>
-          <p>3. Dán JSON vào AI Tool để sinh prompt</p>
-          <p>4. Dán prompt hoàn chỉnh vào đây để lưu</p>
+          <div className="guide-title"><Icon name="bulb" size={19} />Góc cảm hứng</div>
+          <p>Mỗi ý tưởng đều có câu chuyện. Lưu hình minh hoạ và chú thích để tìm lại prompt đúng lúc bạn cần.</p>
+          <span className="guide-decoration">✳ &nbsp; CREATE · COLLECT · REUSE</span>
         </div>
+        <div className="sidebar-footer"><span className="sidebar-avatar">P</span><span><strong>Prompt Manager</strong><small>Không gian cá nhân</small></span><Icon name="chevron" size={15} /></div>
       </div>
     </aside>
   );
 }
 
-function Toolbar({ onImport, onSave, onSaveToCloud, onClear, onSync, syncState }: { onImport: (event: ChangeEvent<HTMLInputElement>) => void; onSave: () => void; onSaveToCloud: () => void; onClear: () => void; onSync: () => void; syncState: CloudSyncState }) {
+function Toolbar({ screen, onImport, onSave, onSaveToCloud, onClear, onSync, syncState, unsynced }: { screen: Screen; onImport: (event: ChangeEvent<HTMLInputElement>) => void; onSave: () => void; onSaveToCloud: () => void; onClear: () => void; onSync: () => void; syncState: CloudSyncState; unsynced: boolean }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [theme, setTheme] = useState<"light" | "dark">(() => {
     if (typeof window === "undefined") return "light";
@@ -1010,15 +1002,16 @@ function Toolbar({ onImport, onSave, onSaveToCloud, onClear, onSync, syncState }
     document.documentElement.dataset.theme = theme;
     window.localStorage.setItem("prompt-manager-theme", theme);
   }, [theme]);
+  const screenLabels: Record<Screen, string> = { library: "Thư viện prompt", create: "Trình tạo prompt", json: "Dữ liệu JSON", settings: "Cài đặt" };
   return (
     <div className="topbar no-stepper">
+      <div className="topbar-context"><span>WORKSPACE</span><span className="breadcrumb-divider">/</span><strong>{screenLabels[screen]}</strong></div>
       <div className="top-actions">
-        <button className="outline-button" onClick={() => fileRef.current?.click()}><Icon name="folder" size={19} />Mở file JSON</button>
+        <button className="outline-button topbar-import" onClick={() => fileRef.current?.click()} title="Mở file JSON"><Icon name="folder" size={17} />Mở JSON</button>
         <input ref={fileRef} type="file" accept="application/json" hidden onChange={onImport} />
-        <button className="outline-button sync-button" onClick={onSync} disabled={syncState === "saving" || syncState === "loading"}><Icon name="cloud" size={19} />{syncState === "loading" ? "Đang tải..." : "Google Sheet"}</button>
-        <button className="outline-button cloud-save-button" onClick={onSaveToCloud} disabled={syncState === "saving" || syncState === "loading"}><Icon name="cloud" size={19} />{syncState === "saving" ? "Đang lưu..." : "Lưu"}</button>
-        <button className="outline-button" onClick={onSave}><Icon name="library" size={19} />Lưu prompt</button>
-        <button className="outline-button danger" onClick={onClear}><Icon name="trash" size={18} />Xóa tất cả</button>
+        <button className="outline-button sync-button" onClick={onSync} disabled={syncState === "saving" || syncState === "loading"} title="Tải lại từ Google Sheet"><Icon name="cloud" size={17} />{syncState === "loading" ? "Đang tải..." : "Đồng bộ"}</button>
+        <button className={`outline-button cloud-save-button ${unsynced ? "has-changes" : ""}`} onClick={onSaveToCloud} disabled={syncState === "saving" || syncState === "loading"} title={unsynced ? "Lưu thay đổi lên Google Sheet" : "Lưu lên Google Sheet"}><Icon name="upload" size={17} />{syncState === "saving" ? "Đang lưu..." : "Lưu lên Sheet"}{unsynced && <span className="unsynced-dot" />}</button>
+        {screen === "create" && <><button className="outline-button danger topbar-clear" onClick={onClear} title="Xóa form"><Icon name="trash" size={17} />Xóa form</button><button className="primary-button topbar-save" onClick={onSave}><Icon name="library" size={17} />Lưu prompt</button></>}
         <button className="theme-toggle" onClick={() => setTheme((current) => current === "dark" ? "light" : "dark")} aria-label={theme === "dark" ? "Chuyển sang giao diện sáng" : "Chuyển sang giao diện tối"} title={theme === "dark" ? "Giao diện sáng" : "Giao diện tối"}>
           <Icon name={theme === "dark" ? "sun" : "moon"} size={18} />
         </button>
@@ -1052,9 +1045,9 @@ function Field({ config, value, onChange, settingsOptions }: { config: FieldConf
       {config.label && <span className="field-label">{config.label}</span>}
       {config.type === "select" ? (
         <span ref={comboRef} className={`select-wrap editable-select ${isOpen ? "open" : ""}`}>
-          <input value={selectedValue} placeholder={config.placeholder || "Chọn hoặc nhập..."} onFocus={() => { setIsOpen(true); setShowAllOptions(true); }} onClick={() => { setIsOpen(true); setShowAllOptions(true); }} onChange={(event) => { onChange(event.target.value); setIsOpen(true); setShowAllOptions(false); }} onKeyDown={(event) => { if (event.key === "Escape") setIsOpen(false); }} aria-label={config.label || "Thông tin prompt"} aria-expanded={isOpen} aria-haspopup="listbox" />
+          <input value={selectedValue} placeholder={config.placeholder || "Chọn hoặc nhập..."} onFocus={() => { setIsOpen(true); setShowAllOptions(true); }} onClick={() => { setIsOpen(true); setShowAllOptions(true); }} onChange={(event) => { onChange(event.target.value); setIsOpen(true); setShowAllOptions(false); }} onKeyDown={(event) => { if (event.key === "Escape") setIsOpen(false); }} role="combobox" aria-autocomplete="list" aria-controls={`options-${config.key}`} aria-label={config.label || "Thông tin prompt"} aria-expanded={isOpen} aria-haspopup="listbox" />
           <button type="button" className="select-trigger" aria-label="Mở danh sách tùy chọn" aria-expanded={isOpen} onMouseDown={(event) => event.preventDefault()} onClick={() => { setIsOpen((current) => !current); setShowAllOptions(true); }}><Icon name="chevron" size={15} /></button>
-          {isOpen && <div className="select-menu" role="listbox"><button type="button" className={`select-option ${!value ? "active" : ""}`} role="option" aria-selected={!value} onMouseDown={(event) => event.preventDefault()} onClick={() => chooseOption("")}>Để trống</button>{visibleOptions.length ? visibleOptions.map((option) => <button type="button" className={`select-option ${option === value ? "active" : ""}`} role="option" aria-selected={option === value} key={option} onMouseDown={(event) => event.preventDefault()} onClick={() => chooseOption(option)}>{option}</button>) : <span className="select-empty">Không có tùy chọn phù hợp</span>}</div>}
+          {isOpen && <div id={`options-${config.key}`} className="select-menu" role="listbox"><button type="button" className={`select-option ${!value ? "active" : ""}`} role="option" aria-selected={!value} onMouseDown={(event) => event.preventDefault()} onClick={() => chooseOption("")}>Để trống</button>{visibleOptions.length ? visibleOptions.map((option) => <button type="button" className={`select-option ${option === value ? "active" : ""}`} role="option" aria-selected={option === value} key={option} onMouseDown={(event) => event.preventDefault()} onClick={() => chooseOption(option)}>{option}</button>) : <span className="select-empty">Không có tùy chọn phù hợp</span>}</div>}
         </span>
       ) : <input value={value} placeholder={config.placeholder} onChange={(event) => onChange(event.target.value)} />}
     </label>
@@ -1072,7 +1065,7 @@ function GroupForm({ group, form, onUpdate, settingsOptions }: { group: Group; f
   );
 }
 
-function makePrompt(form: Record<string, string>, category: PromptCategory | "all" = "all") {
+function makePrompt(form: Record<string, string>, category: PromptCategory | "all" = "all"): string {
   if (category === "all") return [makePrompt(form, "character"), makePrompt(form, "scenery"), makePrompt(form, "action"), makePrompt(form, "animal")].join(" ");
 
   if (category === "character") {
@@ -1151,48 +1144,55 @@ function makeJson(form: Record<string, string>) {
   };
 }
 
-function JsonPreview({ form, full = false }: { form: Record<string, string>; full?: boolean }) {
-  const json = JSON.stringify(makeJson(form), null, 2);
-  return <div className={`json-code ${full ? "full" : ""}`}><pre>{json}</pre></div>;
-}
-
-function CreateView({ form, onUpdate, prompts, onNavigate, onSelectPrompt, configuredGroups, settingsOptions, activeCategory, resetToken }: { form: Record<string, string>; onUpdate: (key: string, value: string) => void; prompts: PromptRecord[]; onNavigate: (screen: Screen) => void; onSelectPrompt: (prompt: PromptRecord) => void; configuredGroups: Group[]; settingsOptions: Record<string, string[]>; activeCategory: PromptCategory; resetToken: number }) {
-  const [promptDraft, setPromptDraft] = useState("");
-  const [imageLoadError, setImageLoadError] = useState(false);
+function CreateView({ form, onUpdate, configuredGroups, settingsOptions, activeCategory, promptDraft, setPromptDraft }: { form: Record<string, string>; onUpdate: (key: string, value: string) => void; configuredGroups: Group[]; settingsOptions: Record<string, string[]>; activeCategory: PromptCategory; promptDraft: string; setPromptDraft: (value: string) => void }) {
+  const [failedImageUrl, setFailedImageUrl] = useState("");
+  const [imageUploadError, setImageUploadError] = useState("");
   const imageKey = `image_url_${activeCategory}`;
   const imageUrl = form[imageKey] || (activeCategory === "character" ? form.image_url || "" : "");
+  const imageLoadError = Boolean(imageUrl && failedImageUrl === imageUrl);
+  const handleImageUpload = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith("image/") || file.size > 750_000) { setImageUploadError("Chọn ảnh JPG, PNG hoặc WebP dưới 750 KB để đồng bộ ổn định."); event.target.value = ""; return; }
+    setImageUploadError("");
+    const reader = new FileReader();
+    reader.onload = () => onUpdate(imageKey, String(reader.result || ""));
+    reader.readAsDataURL(file);
+    event.target.value = "";
+  };
   const createPrompt = () => setPromptDraft(makePrompt(form, activeCategory));
   const clearPrompt = () => setPromptDraft("");
-  useEffect(() => setPromptDraft(""), [resetToken]);
-  useEffect(() => setImageLoadError(false), [imageUrl]);
   const categoryGroups = configuredGroups.filter((group) => (group.category || "character") === activeCategory).sort((a, b) => a.number - b.number);
   return (
     <div className="create-layout">
       <div className="panel form-panel">
-        <div className="panel-heading"><h2>THÔNG TIN PROMPT</h2></div>
-        <div className="form-scroll">{categoryGroups.map((group) => <GroupForm key={group.key} group={group} form={form} onUpdate={onUpdate} settingsOptions={settingsOptions} />)}</div>
+        <div className="panel-heading creator-heading"><div><span className="eyebrow">PROMPT WORKSHOP</span><h2>Biến ý tưởng thành prompt</h2><p>Thêm ngữ cảnh, hình minh hoạ và ghi chú để lần sau dễ tìm lại.</p></div><span className="creator-step">01 / 02</span></div>
+        <div className="form-scroll">
+          <div className="prompt-metadata">
+            <div className="metadata-heading"><Sparkles size={16} /><strong>Thông tin thư viện</strong><span>Hiển thị trên thẻ prompt</span></div>
+            <label className="metadata-field"><span>Tên prompt</span><input value={form.prompt_title || ""} onChange={(event) => onUpdate("prompt_title", event.target.value)} placeholder="Ví dụ: Chân dung dưới ánh nắng chiều" /></label>
+            <div className="metadata-row"><label className="metadata-field"><span>Nhãn tìm kiếm <small>ngăn cách bằng dấu phẩy</small></span><input value={form.prompt_tags || ""} onChange={(event) => onUpdate("prompt_tags", event.target.value)} placeholder="điện ảnh, chân dung, ánh sáng ấm" /></label><label className="metadata-field"><span>Chú thích</span><textarea value={form.prompt_notes || ""} onChange={(event) => onUpdate("prompt_notes", event.target.value)} placeholder="Ý tưởng, cách dùng hoặc lưu ý..." /></label></div>
+          </div>
+          <div className="form-section-heading"><span>Cấu trúc prompt</span><small>Chọn {promptCategories.find((category) => category.key === activeCategory)?.label.toLowerCase()}</small></div>
+          {categoryGroups.map((group) => <GroupForm key={group.key} group={group} form={form} onUpdate={onUpdate} settingsOptions={settingsOptions} />)}
+        </div>
       </div>
       <div className="create-right">
         <div className="panel preview-prompt">
-          <div className="panel-heading"><h2>PREVIEW PROMPT <small>(sau khi sinh)</small></h2></div>
+          <div className="panel-heading"><h2>Prompt của bạn <small>· Có thể chỉnh sửa</small></h2></div>
           <textarea className="prompt-text prompt-textarea" aria-label="Preview prompt có thể chỉnh sửa" value={promptDraft} onChange={(event) => setPromptDraft(event.target.value)} placeholder="Bấm &quot;Tạo prompt&quot; để sinh prompt từ thông tin đã nhập" />
           <div className="char-count">Số ký tự: {promptDraft.length}</div>
           <div className="prompt-actions"><button className="primary-button small-button" onClick={createPrompt}><Icon name="spark" size={17} />Tạo prompt</button><button className="outline-button small-button danger" onClick={clearPrompt} disabled={!promptDraft}><Icon name="trash" size={17} />Xóa prompt</button></div>
         </div>
         <div className="panel image-panel">
-          <div className="panel-heading"><h2>PREVIEW IMAGE</h2></div>
+          <div className="panel-heading"><h2>Hình minh hoạ</h2><p>Ảnh sẽ xuất hiện ngay trên thẻ trong thư viện.</p></div>
           <div className="image-preview-body">
-            <div className="image-frame">{imageUrl && !imageLoadError ? <img src={imageUrl} alt="Preview hình ảnh của prompt" onError={() => setImageLoadError(true)} /> : <div className="image-placeholder">{imageLoadError ? "Không thể tải hình từ URL này" : "Nhập URL hình ảnh bên dưới để xem preview"}</div>}</div>
-            <label className="image-url-field"><span>URL hình ảnh — {promptCategories.find((category) => category.key === activeCategory)?.label}</span><input className="image-url-input" type="url" value={imageUrl} onChange={(event) => onUpdate(imageKey, event.target.value)} placeholder="https://example.com/image.jpg" /></label>
+            <div className="image-frame"><img className={!imageUrl || imageLoadError ? "illustration-placeholder" : ""} src={imageUrl && !imageLoadError ? imageUrl : `illustrations/${activeCategory}.svg`} alt={imageUrl && !imageLoadError ? "Ảnh minh hoạ của prompt" : "Hình minh hoạ mẫu"} onError={() => setFailedImageUrl(imageUrl)} />{(!imageUrl || imageLoadError) && <span className="image-frame-hint">{imageLoadError ? "Không thể tải ảnh này" : "Thêm ảnh cho ý tưởng của bạn"}</span>}</div>
+            <label className="image-url-field"><span>Đường dẫn ảnh — {promptCategories.find((category) => category.key === activeCategory)?.label}</span><input className="image-url-input" type="text" value={imageUrl} onChange={(event) => onUpdate(imageKey, event.target.value)} placeholder="https://example.com/image.jpg" /></label>
+            <label className="image-upload-button"><Upload size={16} /> Tải ảnh từ thiết bị <input type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={handleImageUpload} /></label>
+            {imageUploadError && <span className="image-upload-error">{imageUploadError}</span>}
           </div>
         </div>
-        <div className="panel mini-library">
-          <div className="panel-heading"><h2>THƯ VIỆN PROMPT</h2></div>
-          <div className="library-mini-toolbar"><div className="searchbox"><Icon name="search" size={17} /><input placeholder="Tìm kiếm prompt..." /></div><select><option>Tất cả</option></select></div>
-          <div className="mini-list">{prompts.slice(0, 3).map((prompt) => <div className="mini-prompt" key={prompt.id}><div><strong>{prompt.title}</strong><div className="tag-row"><span>{prompt.subject}</span><span>{prompt.style}</span><span>{prompt.ratio}</span></div></div><span className="mini-date">{prompt.created}</span><div className="row-actions"><button aria-label="Xem" onClick={() => onSelectPrompt(prompt)}><Icon name="eye" size={17} /></button><button aria-label="Sửa" onClick={() => onSelectPrompt(prompt)}><Icon name="edit" size={17} /></button><button aria-label="Sao chép"><Icon name="copy" size={17} /></button><button aria-label="Xóa" className="red-icon"><Icon name="trash" size={16} /></button></div></div>)}</div>
-          <button className="view-all" onClick={() => onNavigate("library")}>Xem tất cả prompt <Icon name="arrow" size={17} /></button>
-        </div>
-        <div className="bottom-actions"><button className="outline-button" onClick={() => downloadJson(form)}><Icon name="upload" size={18} />Xuất JSON</button><button className="outline-button" onClick={() => document.getElementById("json-import-input")?.click()}><Icon name="download" size={18} />Nhập JSON</button><input id="json-import-input" type="file" accept="application/json" hidden /></div>
       </div>
     </div>
   );
@@ -1201,28 +1201,6 @@ function CreateView({ form, onUpdate, prompts, onNavigate, onSelectPrompt, confi
 function downloadJson(form: Record<string, string>) {
   const blob = new Blob([JSON.stringify(makeJson(form), null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(blob); const anchor = document.createElement("a"); anchor.href = url; anchor.download = "prompt-manager.json"; anchor.click(); URL.revokeObjectURL(url);
-}
-
-function LibraryView({ prompts, search, setSearch, selected, onSelect, onDelete, onEdit, onCopy, syncState }: { prompts: PromptRecord[]; search: string; setSearch: (value: string) => void; selected: PromptRecord | null; onSelect: (prompt: PromptRecord) => void; onDelete: (id: number) => void; onEdit: (prompt: PromptRecord) => void; onCopy: (prompt: PromptRecord) => void; syncState: CloudSyncState }) {
-  const filtered = prompts.filter((prompt) => `${prompt.title} ${prompt.subject} ${prompt.style}`.toLowerCase().includes(search.toLowerCase()));
-  return (
-    <div className="library-layout">
-      <div className="panel library-table-panel">
-        <div className="panel-heading"><h2>THƯ VIỆN PROMPT</h2></div>
-        <div className="library-filter-row"><div className="searchbox wide"><Icon name="search" size={17} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Tìm kiếm prompt..." /></div><select><option>Tất cả</option><option>Nhân vật</option><option>Phong cảnh</option></select><select><option>Mới nhất</option><option>Cũ nhất</option></select></div>
-        <div className="table-head"><span className="checkbox"></span><span>Tên prompt</span><span>Chủ đề</span><span>Phong cách</span><span>Tạo lúc <Icon name="arrow" size={15} /></span><span></span></div>
-        <div className="prompt-rows">{filtered.length === 0 ? <div className="library-empty">{syncState === "loading" ? "Đang tải dữ liệu từ Google Sheet..." : syncState === "error" ? "Không thể tải dữ liệu từ Google Sheet. Hãy bấm lại nút Google Sheet." : "Chưa có prompt trong Google Sheet."}</div> : filtered.map((prompt) => <div className={`prompt-row ${selected?.id === prompt.id ? "selected" : ""}`} key={prompt.id} onClick={() => onSelect(prompt)}><span className="checkbox"></span><div className="prompt-name"><strong>{prompt.title}</strong><div className="tag-row"><span>{prompt.subject}</span><span>{prompt.title.includes("Hoàng hôn") ? "Hoàng hôn" : prompt.topic}</span><span>{prompt.style}</span><span>{prompt.ratio}</span></div></div><span>{prompt.topic}</span><span>{prompt.style}</span><span>{prompt.created}</span><div className="row-actions"><button onClick={(event) => { event.stopPropagation(); onSelect(prompt); }} aria-label="Xem"><Icon name="eye" size={17} /></button><button onClick={(event) => { event.stopPropagation(); onEdit(prompt); }} aria-label="Sửa"><Icon name="edit" size={17} /></button><button onClick={(event) => { event.stopPropagation(); onCopy(prompt); }} aria-label="Sao chép"><Icon name="copy" size={17} /></button><button className="red-icon" onClick={(event) => { event.stopPropagation(); onDelete(prompt.id); }} aria-label="Xóa"><Icon name="trash" size={16} /></button></div></div>)}</div>
-        <div className="pagination"><span>Hiển thị <select><option>10 / trang</option></select></span><div><button>‹</button><button className="active-page">1</button><button>2</button><button>3</button><button>...</button><button>12</button><button>›</button></div></div>
-      </div>
-      <PromptDetail prompt={selected} />
-    </div>
-  );
-}
-
-function PromptDetail({ prompt }: { prompt: PromptRecord | null }) {
-  if (!prompt) return <div className="detail-column"><div className="panel detail-panel detail-empty"><div className="panel-heading"><h2>CHI TIẾT PROMPT</h2></div><p>Chưa có prompt để hiển thị. Hãy tải dữ liệu từ Google Sheet hoặc lưu prompt mới.</p></div></div>;
-  const imageCategories = (["character", "scenery", "action", "animal"] as PromptCategory[]).filter((category) => prompt.imageUrls?.[category]);
-  return <div className="detail-column"><div className="panel detail-panel"><div className="panel-heading"><h2>CHI TIẾT PROMPT</h2></div><h3>{prompt.title} <span className="ratio-pill">{prompt.ratio}</span></h3><div className="detail-meta"><span>Chủ đề: &nbsp;{prompt.topic}</span><span>Phong cách: &nbsp;{prompt.style}</span><span>Tạo lúc: &nbsp;{prompt.created}</span></div><strong>Mô tả ngắn</strong><p>{prompt.description}</p>{imageCategories.length > 0 && <div className="saved-images">{imageCategories.map((category) => { const imageUrl = prompt.imageUrls?.[category] || ""; const categoryLabel = promptCategories.find((item) => item.key === category)?.label || category; return <div className="saved-image" key={category}><strong className="saved-image-label">{categoryLabel}</strong><img src={imageUrl} alt={`Hình ảnh ${categoryLabel} của ${prompt.title}`} /><a href={imageUrl} target="_blank" rel="noreferrer">{imageUrl}</a></div>; })}</div>}</div><div className="panel detail-json"><div className="panel-heading heading-actions"><h2>XEM TRƯỚC JSON <span className="valid-pill">✓ Hợp lệ</span></h2><button className="primary-button small-button"><Icon name="copy" size={17} />Copy JSON</button></div><JsonPreview form={prompt.data} /></div><button className="panel edit-information"><Icon name="edit" size={18} />Chỉnh sửa thông tin</button></div>;
 }
 
 function SettingsView({ tab, setTab, category, setCategory, selectedGroup, setSelectedGroup, options, setOptions, fields, setFields }: { tab: SettingsTab; setTab: (tab: SettingsTab) => void; category: PromptCategory; setCategory: (category: PromptCategory) => void; selectedGroup: string; setSelectedGroup: (key: string) => void; options: Record<string, string[]>; setOptions: React.Dispatch<React.SetStateAction<Record<string, string[]>>>; fields: Record<string, FieldConfig[]>; setFields: React.Dispatch<React.SetStateAction<Record<string, FieldConfig[]>>> }) {
@@ -1259,7 +1237,9 @@ export default function Home() {
   const [options, setOptions] = useState(expandedOptionLists);
   const [fields, setFields] = useState<Record<string, FieldConfig[]>>(() => Object.fromEntries(groups.map((group) => [group.key, group.fields])));
   const [toast, setToast] = useState("");
-  const [formResetToken, setFormResetToken] = useState(0);
+  const [promptDraft, setPromptDraft] = useState("");
+  const [cacheReady, setCacheReady] = useState(false);
+  const [unsynced, setUnsynced] = useState(false);
   const [cloudConfig, setCloudConfig] = useState<CloudSyncConfig>(() => {
     if (typeof window === "undefined") return defaultCloudSyncConfig;
     try {
@@ -1272,9 +1252,23 @@ export default function Home() {
   const cloudOperationRef = useRef<"save" | "load" | null>(null);
   useEffect(() => { window.localStorage.setItem("prompt-manager-screen", screen); }, [screen]);
   useEffect(() => { window.localStorage.setItem("prompt-manager-category", activeCategory); }, [activeCategory]);
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setPrompts(readCachedPrompts());
+      setUnsynced(window.localStorage.getItem("prompt-manager-unsynced") === "true");
+      setCacheReady(true);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, []);
+  useEffect(() => {
+    if (!cacheReady) return;
+    try { window.localStorage.setItem("prompt-manager-prompts", JSON.stringify(prompts)); }
+    catch { window.setTimeout(() => setToast("Bộ nhớ trình duyệt đã đầy. Hãy lưu prompt lên Google Sheet."), 0); }
+  }, [prompts, cacheReady]);
   const showToast = (message: string) => { setToast(message); window.setTimeout(() => setToast(""), 2400); };
+  const markUnsynced = () => { setUnsynced(true); window.localStorage.setItem("prompt-manager-unsynced", "true"); };
   const updateForm = (key: string, value: string) => setForm((current) => ({ ...current, [key]: value }));
-  const resetPromptForm = () => { setForm({ ...blankForm }); setEditingPromptId(null); setSelectedPrompt(null); setFormResetToken((current) => current + 1); };
+  const resetPromptForm = () => { setForm({ ...blankForm }); setPromptDraft(""); setEditingPromptId(null); setSelectedPrompt(null); };
   const navigateToScreen = (nextScreen: Screen) => { setScreen(nextScreen); try { window.localStorage.setItem("prompt-manager-screen", nextScreen); } catch { /* localStorage may be unavailable in private browsing */ } };
   const selectPromptCategory = (nextCategory: PromptCategory) => {
     setActiveCategory(nextCategory);
@@ -1286,32 +1280,41 @@ export default function Home() {
     }
   };
   const savePrompt = () => {
+    const hasPromptContent = promptDraft.trim() || Object.entries(form).some(([key, value]) => !key.startsWith("prompt_") && !key.startsWith("image_url") && value.trim());
+    if (!hasPromptContent) { showToast("Hãy thêm nội dung trước khi lưu prompt"); return; }
     const imageUrls = promptImagesFromForm(form);
     const existingPrompt = editingPromptId === null ? undefined : prompts.find((prompt) => prompt.id === editingPromptId);
     const isAnimal = activeCategory === "animal";
     const promptSubject = isAnimal ? (form.animal_name || form.animal_species || "Động vật") : (form.name || "Prompt mới");
     const savedPrompt: PromptRecord = {
       id: existingPrompt?.id || Date.now(),
-      title: `${promptSubject} - ${isAnimal ? (form.animal_time || "Bản nháp") : (form.time || "Bản nháp")}`,
+      title: form.prompt_title?.trim() || `${promptSubject} - ${isAnimal ? (form.animal_time || "Bản nháp") : (form.time || "Bản nháp")}`,
       subject: promptSubject,
       topic: promptCategories.find((category) => category.key === activeCategory)?.label || "Prompt",
       style: isAnimal ? (form.animal_style || "Wildlife Photography") : (form.style?.split(" /")[0] || "Realistic"),
       ratio: isAnimal ? (form.animal_aspect_ratio || "16:9") : (form.aspect_ratio || "16:9"),
       created: existingPrompt?.created || new Date().toLocaleString("vi-VN"),
-      description: makePrompt(form, activeCategory),
+      updated: new Date().toISOString(),
+      description: promptDraft.trim() || makePrompt(form, activeCategory),
+      category: activeCategory,
+      notes: form.prompt_notes?.trim() || "",
+      tags: [...new Set((form.prompt_tags || "").split(",").map((tag) => tag.trim()).filter(Boolean))],
+      favorite: existingPrompt?.favorite || false,
       imageUrl: imageUrls.character || imageUrls.scenery || imageUrls.action || imageUrls.animal,
       imageUrls,
-      data: { ...form, image_url_character: imageUrls.character, image_url_scenery: imageUrls.scenery, image_url_action: imageUrls.action, image_url_animal: imageUrls.animal },
+      data: { ...form, prompt_category: activeCategory, prompt_favorite: existingPrompt?.favorite ? "true" : "false", image_url_character: imageUrls.character, image_url_scenery: imageUrls.scenery, image_url_action: imageUrls.action, image_url_animal: imageUrls.animal },
     };
     setPrompts((current) => existingPrompt ? current.map((prompt) => prompt.id === existingPrompt.id ? savedPrompt : prompt) : [savedPrompt, ...current]);
+    markUnsynced();
     setSelectedPrompt(savedPrompt);
     setForm({ ...blankForm });
+    setPromptDraft("");
     setEditingPromptId(null);
-    setFormResetToken((current) => current + 1);
+    navigateToScreen("library");
     showToast(existingPrompt ? "Đã ghi đè prompt trong thư viện" : "Đã lưu prompt vào thư viện");
   };
   const clearAll = () => { resetPromptForm(); showToast("Đã xóa toàn bộ thông tin prompt"); };
-  const importJson = (event: ChangeEvent<HTMLInputElement>) => { const file = event.target.files?.[0]; if (!file) return; const reader = new FileReader(); reader.onload = () => { try { const parsed = JSON.parse(String(reader.result)); const next = { ...form, ...parsed.subject, ...parsed.character_details, hair_style: parsed.character_details?.hair_style ?? form.hair_style, hair_color: parsed.character_details?.hair_color ?? form.hair_color, eye_color: parsed.character_details?.eye_color ?? form.eye_color, ...parsed.character_mood, character_pose: parsed.character_mood?.pose ?? form.character_pose, character_mood: parsed.character_mood?.mood ?? form.character_mood, ...parsed.environment, location: parsed.environment?.location ?? form.location, scene_type: parsed.environment?.type ?? form.scene_type, scene: parsed.environment?.description ?? form.scene, ...parsed.scenery_weather, environment_light: parsed.scenery_weather?.light ?? form.environment_light, ...parsed.terrain, terrain: parsed.terrain?.main ?? form.terrain, vegetation: parsed.terrain?.vegetation ?? form.vegetation, water: parsed.terrain?.water ?? form.water, landmark: parsed.terrain?.highlights ?? form.landmark, ...parsed.scenery_style, scenery_style: parsed.scenery_style?.style ?? form.scenery_style, scenery_composition: parsed.scenery_style?.composition ?? form.scenery_composition, scenery_ratio: parsed.scenery_style?.aspect_ratio ?? form.scenery_ratio, scenery_palette: parsed.scenery_style?.palette ?? form.scenery_palette, scenery_detail: parsed.scenery_style?.detail ?? form.scenery_detail, ...parsed.scenery_other, ...parsed.camera, ...parsed.lighting, ...parsed.style, clothing_material: parsed.clothing?.material ?? form.clothing_material, clothing_condition: parsed.clothing?.condition ?? form.clothing_condition, ...parsed.clothing, weapon_material: parsed.weapon_prop?.material ?? form.weapon_material, weapon_condition: parsed.weapon_prop?.condition ?? form.weapon_condition, ...parsed.weapon_prop, ...parsed.quality, negative: parsed.quality?.negative_prompt || form.negative, action_type: parsed.action?.type ?? form.action_type, action_intensity: parsed.action?.intensity ?? form.action_intensity, main_action: parsed.action?.main_action ?? form.main_action, action_details: parsed.action?.details ?? form.action_details, action_result: parsed.action?.result ?? form.action_result, character_pose: parsed.poses?.character_pose ?? form.character_pose, character_expression: parsed.poses?.character_expression ?? form.character_expression, target_pose: parsed.poses?.target_pose ?? form.target_pose, target_expression: parsed.poses?.target_expression ?? form.target_expression, character_direction: parsed.movement_direction?.character ?? form.character_direction, target_direction: parsed.movement_direction?.target ?? form.target_direction, action_camera: parsed.movement_direction?.camera_follow ?? form.action_camera, action_start: parsed.timing?.start ?? form.action_start, action_peak: parsed.timing?.climax ?? form.action_peak, action_end: parsed.timing?.end ?? form.action_end, action_prop: parsed.action_prop?.item ?? form.action_prop, prop_hand: parsed.action_prop?.hand ?? form.prop_hand, prop_description: parsed.action_prop?.description ?? form.prop_description, motion_effect: parsed.action_effects?.motion ?? form.motion_effect, impact_effect: parsed.action_effects?.impact ?? form.impact_effect, sound_effect: parsed.action_effects?.sound ?? form.sound_effect, action_lighting: parsed.action_other?.lighting ?? form.action_lighting, action_note: parsed.action_other?.note ?? form.action_note }; setForm(next); showToast("Đã nhập JSON thành công"); } catch { showToast("File JSON không hợp lệ"); } }; reader.readAsText(file); };
+  const importJson = (event: ChangeEvent<HTMLInputElement>) => { const file = event.target.files?.[0]; if (!file) return; const reader = new FileReader(); reader.onload = () => { try { const parsed = JSON.parse(String(reader.result)); const next = { ...form, ...parsed.subject, ...parsed.character_details, hair_style: parsed.character_details?.hair_style ?? form.hair_style, hair_color: parsed.character_details?.hair_color ?? form.hair_color, eye_color: parsed.character_details?.eye_color ?? form.eye_color, ...parsed.character_mood, character_mood: parsed.character_mood?.mood ?? form.character_mood, ...parsed.environment, location: parsed.environment?.location ?? form.location, scene_type: parsed.environment?.type ?? form.scene_type, scene: parsed.environment?.description ?? form.scene, ...parsed.scenery_weather, environment_light: parsed.scenery_weather?.light ?? form.environment_light, ...parsed.terrain, terrain: parsed.terrain?.main ?? form.terrain, vegetation: parsed.terrain?.vegetation ?? form.vegetation, water: parsed.terrain?.water ?? form.water, landmark: parsed.terrain?.highlights ?? form.landmark, ...parsed.scenery_style, scenery_style: parsed.scenery_style?.style ?? form.scenery_style, scenery_composition: parsed.scenery_style?.composition ?? form.scenery_composition, scenery_ratio: parsed.scenery_style?.aspect_ratio ?? form.scenery_ratio, scenery_palette: parsed.scenery_style?.palette ?? form.scenery_palette, scenery_detail: parsed.scenery_style?.detail ?? form.scenery_detail, ...parsed.scenery_other, ...parsed.camera, ...parsed.lighting, ...parsed.style, clothing_material: parsed.clothing?.material ?? form.clothing_material, clothing_condition: parsed.clothing?.condition ?? form.clothing_condition, ...parsed.clothing, weapon_material: parsed.weapon_prop?.material ?? form.weapon_material, weapon_condition: parsed.weapon_prop?.condition ?? form.weapon_condition, ...parsed.weapon_prop, ...parsed.quality, negative: parsed.quality?.negative_prompt || form.negative, action_type: parsed.action?.type ?? form.action_type, action_intensity: parsed.action?.intensity ?? form.action_intensity, main_action: parsed.action?.main_action ?? form.main_action, action_details: parsed.action?.details ?? form.action_details, action_result: parsed.action?.result ?? form.action_result, character_pose: parsed.poses?.character_pose ?? parsed.character_mood?.pose ?? form.character_pose, character_expression: parsed.poses?.character_expression ?? form.character_expression, target_pose: parsed.poses?.target_pose ?? form.target_pose, target_expression: parsed.poses?.target_expression ?? form.target_expression, character_direction: parsed.movement_direction?.character ?? form.character_direction, target_direction: parsed.movement_direction?.target ?? form.target_direction, action_camera: parsed.movement_direction?.camera_follow ?? form.action_camera, action_start: parsed.timing?.start ?? form.action_start, action_peak: parsed.timing?.climax ?? form.action_peak, action_end: parsed.timing?.end ?? form.action_end, action_prop: parsed.action_prop?.item ?? form.action_prop, prop_hand: parsed.action_prop?.hand ?? form.prop_hand, prop_description: parsed.action_prop?.description ?? form.prop_description, motion_effect: parsed.action_effects?.motion ?? form.motion_effect, impact_effect: parsed.action_effects?.impact ?? form.impact_effect, sound_effect: parsed.action_effects?.sound ?? form.sound_effect, action_lighting: parsed.action_other?.lighting ?? form.action_lighting, action_note: parsed.action_other?.note ?? form.action_note }; setForm(next); showToast("Đã nhập JSON thành công"); } catch { showToast("File JSON không hợp lệ"); } }; reader.readAsText(file); };
   const filteredSelected = useMemo(() => prompts.find((prompt) => prompt.id === selectedPrompt?.id) || prompts[0] || null, [prompts, selectedPrompt?.id]);
   const configuredGroups = groups.map((group) => ({ ...group, fields: fields[group.key] || group.fields }));
   const saveToCloud = async () => {
@@ -1325,6 +1328,8 @@ export default function Home() {
     try {
       await syncCloudData(config, prompts, options, fields);
       setSyncState("success");
+      setUnsynced(false);
+      window.localStorage.setItem("prompt-manager-unsynced", "false");
       showToast(`Đã lưu ${prompts.length} prompt lên Google Sheet`);
     } catch (error) {
       setSyncState("error");
@@ -1333,8 +1338,12 @@ export default function Home() {
       cloudOperationRef.current = null;
     }
   };
-  const loadFromCloud = useCallback(async () => {
+  const loadFromCloud = useCallback(async (manual = false) => {
     if (cloudOperationRef.current) return;
+    if (window.localStorage.getItem("prompt-manager-unsynced") === "true") {
+      if (!manual) { setSyncState("idle"); return; }
+      if (!window.confirm("Bạn có thay đổi chưa lưu lên Google Sheet. Tải lại sẽ thay thế thư viện hiện tại. Tiếp tục?")) return;
+    }
     const config = { apiUrl: cloudConfig.apiUrl.trim() || defaultCloudSyncConfig.apiUrl };
     if (!config.apiUrl) { showToast("Vui lòng cấu hình URL Google Sheet"); setSyncState("error"); return; }
     cloudOperationRef.current = "load";
@@ -1345,6 +1354,8 @@ export default function Home() {
       const remote = await loadCloudData(config);
       const nextPrompts = (remote.prompts || []).map(normalizePromptRecord);
       setPrompts(nextPrompts);
+      setUnsynced(false);
+      window.localStorage.setItem("prompt-manager-unsynced", "false");
       setSelectedPrompt(nextPrompts[0] || null);
       setEditingPromptId(null);
       if (remote.options) setOptions((current) => ({ ...current, ...remote.options }));
@@ -1359,11 +1370,43 @@ export default function Home() {
     }
   }, [cloudConfig.apiUrl]);
   useEffect(() => {
-    const timer = window.setTimeout(() => { void loadFromCloud(); }, 0);
+    const timer = window.setTimeout(() => { void loadFromCloud(false); }, 0);
     return () => window.clearTimeout(timer);
   }, [loadFromCloud]);
-  const openPromptForEditing = (prompt: PromptRecord) => { setSelectedPrompt(prompt); setForm(formWithPromptImages(prompt)); setEditingPromptId(prompt.id); navigateToScreen("create"); };
+  const openPromptForEditing = (prompt: PromptRecord) => { setSelectedPrompt(prompt); setForm(formWithPromptImages(prompt)); setActiveCategory(categoryFromPrompt(prompt)); setPromptDraft(prompt.description); setEditingPromptId(prompt.id); navigateToScreen("create"); };
   const openNewPrompt = (nextScreen: Screen, resetForm = false) => { if (nextScreen === "create" && resetForm) resetPromptForm(); navigateToScreen(nextScreen); };
-  const content = screen === "create" ? <CreateView form={form} onUpdate={updateForm} prompts={prompts} onNavigate={openNewPrompt} configuredGroups={configuredGroups} settingsOptions={options} onSelectPrompt={openPromptForEditing} activeCategory={activeCategory} resetToken={formResetToken} /> : screen === "library" ? <LibraryView prompts={prompts} search={search} setSearch={setSearch} selected={filteredSelected} onSelect={setSelectedPrompt} onDelete={(id) => { setPrompts((current) => current.filter((prompt) => prompt.id !== id)); if (editingPromptId === id) resetPromptForm(); showToast("Đã xóa prompt"); }} onEdit={openPromptForEditing} onCopy={(prompt) => { setPrompts((current) => [{ ...prompt, id: Date.now(), title: `${prompt.title} (bản sao)` }, ...current]); showToast("Đã sao chép prompt"); }} syncState={syncState} /> : screen === "settings" ? <SettingsView tab={settingsTab} setTab={setSettingsTab} category={settingsCategory} setCategory={setSettingsCategory} selectedGroup={selectedGroup} setSelectedGroup={setSelectedGroup} options={options} setOptions={setOptions} fields={fields} setFields={setFields} /> : <JsonView form={form} onImport={importJson} />;
-  return <div className="app-shell"><Sidebar screen={screen} onNavigate={openNewPrompt} activeCategory={activeCategory} onCategoryChange={selectPromptCategory} /><main className="main-area"><Toolbar onImport={importJson} onSave={savePrompt} onSaveToCloud={saveToCloud} onClear={clearAll} onSync={loadFromCloud} syncState={syncState} /><div className="content-area">{content}</div><footer className="app-footer">Prompt Manager · Quản lý & tái sử dụng prompt</footer></main>{toast && <div className="toast">{toast}</div>}</div>;
+  const useTemplate = (template: StarterTemplate) => {
+    setActiveCategory(template.category);
+    setForm({ ...blankForm, ...template.data, prompt_title: template.title, prompt_notes: template.note, prompt_tags: template.tags.join(", "), [`image_url_${template.category}`]: `illustrations/${template.category}.svg` });
+    setPromptDraft("");
+    setEditingPromptId(null);
+    navigateToScreen("create");
+  };
+  const deletePrompt = (id: number) => {
+    if (!window.confirm("Xoá prompt này khỏi thư viện?")) return;
+    setPrompts((current) => current.filter((prompt) => prompt.id !== id));
+    if (editingPromptId === id) resetPromptForm();
+    markUnsynced();
+    showToast("Đã xoá prompt");
+  };
+  const copyPrompt = (prompt: PromptRecord) => {
+    const now = Date.now();
+    const copied = { ...prompt, id: now, title: `${prompt.title} (bản sao)`, created: new Date().toLocaleString("vi-VN"), updated: new Date().toISOString(), favorite: false, data: { ...prompt.data, prompt_favorite: "false" } };
+    setPrompts((current) => [copied, ...current]);
+    setSelectedPrompt(copied);
+    markUnsynced();
+    showToast("Đã nhân bản prompt");
+  };
+  const favoritePrompt = (id: number) => {
+    setPrompts((current) => current.map((prompt) => prompt.id === id ? { ...prompt, favorite: !prompt.favorite, data: { ...prompt.data, prompt_favorite: prompt.favorite ? "false" : "true" } } : prompt));
+    markUnsynced();
+  };
+  const content = screen === "create"
+    ? <CreateView form={form} onUpdate={updateForm} configuredGroups={configuredGroups} settingsOptions={options} activeCategory={activeCategory} promptDraft={promptDraft} setPromptDraft={setPromptDraft} />
+    : screen === "library"
+      ? <PromptLibraryView prompts={prompts} search={search} setSearch={setSearch} selected={filteredSelected} onSelect={setSelectedPrompt} onDelete={deletePrompt} onEdit={openPromptForEditing} onCopy={copyPrompt} onFavorite={favoritePrompt} onCreate={() => openNewPrompt("create", true)} onUseTemplate={useTemplate} onToast={showToast} jsonForPrompt={makeJson} starterTemplates={starterTemplates} syncState={syncState} />
+      : screen === "settings"
+        ? <SettingsView tab={settingsTab} setTab={setSettingsTab} category={settingsCategory} setCategory={setSettingsCategory} selectedGroup={selectedGroup} setSelectedGroup={setSelectedGroup} options={options} setOptions={setOptions} fields={fields} setFields={setFields} />
+        : <JsonView form={form} onImport={importJson} />;
+  return <div className="app-shell"><Sidebar screen={screen} onNavigate={openNewPrompt} activeCategory={activeCategory} onCategoryChange={selectPromptCategory} /><main className="main-area"><Toolbar screen={screen} onImport={importJson} onSave={savePrompt} onSaveToCloud={saveToCloud} onClear={clearAll} onSync={() => { void loadFromCloud(true); }} syncState={syncState} unsynced={unsynced} /><div className="content-area">{content}</div><footer className="app-footer">promptspace. <span>· Một không gian cho mọi ý tưởng</span></footer></main>{toast && <div className="toast">{toast}</div>}</div>;
 }

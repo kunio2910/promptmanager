@@ -42,11 +42,11 @@ jobs:
 
       - name: Publish generated files to the Pages root
         run: |
-          rm -rf assets
+          rm -rf assets illustrations
           cp -R dist-pages/. .
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add index.html assets
+          git add index.html assets illustrations favicon.svg
           if git diff --cached --quiet; then
             echo "Generated site is already up to date."
           else
