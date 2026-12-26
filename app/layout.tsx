@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
-import "./gallery-redesign.css";
-import "./creator-redesign.css";
+import "./builder.css";
 
 export const metadata: Metadata = {
   title: "Promptspace · Thư viện prompt",

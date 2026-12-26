@@ -1,0 +1,52 @@
+import { blankPrompt, type PromptRecord } from "./prompts";
+
+function template(id: number, art: string, topic: string, title: string, notes: string,
+  tags: string[], description: string, imageFields: Partial<PromptRecord> = {}): PromptRecord {
+  return {
+    ...blankPrompt(topic), id: -id, imageUrl: `illustrations/${art}.svg`,
+    title, notes, tags, description, ...imageFields,
+  };
+}
+
+export const templates: PromptRecord[] = [
+  template(1, "writing", "Viết lách", "Viết bài blog chuyên sâu",
+    "Từ một ý tưởng đến dàn ý và bài viết có ví dụ thực tế.",
+    ["Blog", "Nội dung"],
+    "Viết một bài blog về {{chủ đề}} cho {{độc giả}}. Mở đầu bằng một tình huống họ thường gặp. Lập dàn ý, sau đó triển khai từng luận điểm với một ví dụ cụ thể. Kết bài bằng ba việc người đọc có thể thử ngay. Đánh dấu thông tin cần kiểm chứng."),
+  template(2, "creative", "Hình ảnh", "Phong cảnh điện ảnh",
+    "Khung cảnh hồ nước, núi xa và ánh nắng đầu ngày.",
+    ["Điện ảnh", "16:9"],
+    "Toàn cảnh {{địa điểm}} lúc bình minh. Một cánh buồm đỏ nhỏ trên mặt hồ phẳng lặng, các lớp núi mờ dần trong sương và rừng thông ở tiền cảnh. Ánh sáng vàng hắt từ phía sau đỉnh núi, tông xanh ngọc, chất phim 35 mm, bố cục ngang 16:9, không chữ.",
+    { category: "scenery", data: { location: "Hồ trên núi", scene: "Cánh buồm đỏ trong sương sớm", time: "Bình minh", scenery_style: "Cinematic", scenery_ratio: "16:9" } }),
+  template(3, "code", "Lập trình", "Rà soát mã nguồn",
+    "Tìm lỗi logic, giải thích tác động và đề xuất cách sửa.",
+    ["Code review", "Debug"],
+    "Đọc đoạn mã {{ngôn ngữ}} bên dưới. Tóm tắt mục đích, chỉ ra lỗi logic theo mức độ ảnh hưởng và cho một đầu vào tái hiện từng lỗi. Đề xuất bản sửa nhỏ nhất, giải thích đánh đổi và liệt kê các trường hợp cần kiểm thử.\n\n{{mã nguồn}}"),
+  template(4, "study", "Học tập", "Lộ trình tự học 30 ngày",
+    "Chia mục tiêu học tập thành từng buổi và bài tập ngắn.",
+    ["Kế hoạch", "Tự học"],
+    "Tôi muốn học {{kỹ năng}} từ trình độ {{trình độ hiện tại}}. Lập kế hoạch 30 ngày, mỗi ngày {{số phút}} phút. Trình bày theo tuần, nêu bài thực hành và tiêu chí tự đánh giá mỗi ngày. Cuối mỗi tuần có một bài kiểm tra ngắn và gợi ý điều chỉnh nếu chưa đạt."),
+  template(5, "travel", "Du lịch", "Lịch trình khám phá địa phương",
+    "Gom các điểm đến gần nhau theo thời gian và ngân sách.",
+    ["Lịch trình", "Trải nghiệm"],
+    "Lên lịch trình {{số ngày}} ngày tại {{điểm đến}} với ngân sách {{ngân sách}}. Mỗi ngày chọn một khu vực, gợi ý món ăn địa phương, cách di chuyển, thời gian nghỉ và phương án khi trời mưa. Phân biệt rõ chi phí ước tính và thông tin cần xác nhận trước khi đi."),
+  template(6, "business", "Marketing", "Ra mắt sản phẩm mới",
+    "Xây dựng thông điệp và lịch truyền thông trong 7 ngày.",
+    ["Chiến dịch", "Sản phẩm"],
+    "Lên kế hoạch ra mắt {{sản phẩm}} trong 7 ngày cho {{khách hàng mục tiêu}}. Đề xuất ba góc tiếp cận, chọn một thông điệp chính rồi lập bảng theo ngày gồm kênh, nội dung, lời kêu gọi hành động và chỉ số đánh giá. Không tự thêm tính năng hay số liệu."),
+  template(7, "character", "Hình ảnh", "Chân dung nhân vật",
+    "Phác họa ngoại hình, trang phục và biểu cảm.",
+    ["Chân dung", "Ánh sáng"],
+    "Chân dung {{nhân vật}} trong trang phục {{trang phục}}, biểu cảm trầm tư, ánh sáng dịu qua ô cửa, tông đất nung và xanh lá, góc máy ngang tầm mắt, hậu cảnh tối giản.",
+    { category: "character", data: { name: "Nhân vật chính", appearance: "Chân dung giàu biểu cảm", style: "Cinematic" } }),
+  template(8, "animal", "Hình ảnh", "Thế giới hoang dã",
+    "Đặc tả tập tính tự nhiên trong môi trường sống.",
+    ["Thiên nhiên", "Động vật"],
+    "Ảnh động vật hoang dã ghi lại {{loài vật}} trong {{môi trường sống}}, tư thế tự nhiên, lấy nét vào đôi mắt, ánh nắng cuối ngày xuyên qua tán lá, chi tiết chân thực.",
+    { category: "animal", data: { animal_name: "Cáo đỏ", animal_habitat: "Rừng cây yên tĩnh", animal_style: "Wildlife Photography" } }),
+  template(9, "action", "Hình ảnh", "Khoảnh khắc chuyển động",
+    "Diễn tả một hành động bằng góc máy và nhịp điệu.",
+    ["Hành động", "Chuyển động"],
+    "Cảnh {{hành động}} ở {{địa điểm}}, góc máy thấp di chuyển theo chủ thể, ánh sáng xiên tạo đường viền rõ nét, hậu cảnh nhòe nhẹ theo hướng chuyển động, bố cục đường chéo.",
+    { category: "action", data: { main_action: "Chạy nước rút", action_details: "Chuyển động tự nhiên, rõ điểm nhấn" } }),
+];

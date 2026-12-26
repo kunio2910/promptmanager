@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 320" role="img" aria-label="Writer's desk with a vintage typewriter">
+  <defs>
+    <linearGradient id="wall" x2="1" y2="1"><stop stop-color="#E8A17C"/><stop offset=".62" stop-color="#EFC3A0"/><stop offset="1" stop-color="#F5D4B3"/></linearGradient>
+    <linearGradient id="sun" x1="0" x2="1"><stop stop-color="#FFF1CF" stop-opacity=".06"/><stop offset="1" stop-color="#FFF1CF" stop-opacity=".82"/></linearGradient>
+    <linearGradient id="desk" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#A85D46"/><stop offset="1" stop-color="#7C433D"/></linearGradient>
+    <linearGradient id="machine" x1="0" x2="1" y1="0" y2="1"><stop stop-color="#366E6B"/><stop offset=".55" stop-color="#235653"/><stop offset="1" stop-color="#153D3F"/></linearGradient>
+    <linearGradient id="paper" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#FFF8E8"/><stop offset="1" stop-color="#EADFCB"/></linearGradient>
+    <radialGradient id="glow"><stop stop-color="#FFF7DA" stop-opacity=".7"/><stop offset="1" stop-color="#FFF7DA" stop-opacity="0"/></radialGradient>
+    <filter id="grain"><feTurbulence type="fractalNoise" baseFrequency=".6" numOctaves="3" seed="8" stitchTiles="stitch"/><feColorMatrix type="saturate" values="0"/><feComponentTransfer><feFuncA type="linear" slope=".075"/></feComponentTransfer></filter>
+    <filter id="shadow" x="-40%" y="-60%" width="180%" height="220%"><feGaussianBlur stdDeviation="9"/></filter>
+    <clipPath id="cut"><rect width="720" height="320" rx="16"/></clipPath>
+  </defs>
+  <g clip-path="url(#cut)">
+    <rect width="720" height="320" fill="url(#wall)"/>
+    <path d="M423-22h309v251l-258-8z" fill="url(#sun)"/>
+    <path d="M532-18l-33 205M603-18l-24 205M672-18l-14 205" stroke="#B76E58" stroke-width="9" opacity=".14"/>
+    <path d="M-20 169c134-68 276-76 390-28" fill="none" stroke="#A75D4D" stroke-width="38" opacity=".08"/>
+    <ellipse cx="589" cy="89" rx="132" ry="116" fill="url(#glow)"/>
+    <path d="M0 218h720v16H0z" fill="#B96E53"/><path d="M0 234h720v86H0z" fill="url(#desk)"/>
+    <path d="M0 236h720" stroke="#E5A077" stroke-width="3" opacity=".8"/>
+    <path d="M48 320l326-83h346v83z" fill="#563B36" opacity=".12"/>
+    <ellipse cx="394" cy="289" rx="206" ry="18" fill="#4B282A" opacity=".32" filter="url(#shadow)"/>
+    <path d="M94 236c-5-44-15-100-29-156M92 232C109 177 127 136 161 96M76 199C48 172 33 145 31 119" fill="none" stroke="#335D4A" stroke-width="5" stroke-linecap="round"/>
+    <path d="M67 122C38 118 25 98 30 79c27 6 40 20 37 43zM78 165c-38-2-55-22-53-45 35 6 53 19 53 45zM91 157c2-35 22-52 48-51-5 31-19 49-48 51zM102 204c-4-34 15-55 41-58-1 31-12 51-41 58zM54 185C19 176 6 156 11 136c32 10 47 25 43 49zM105 118c-4-36 15-57 41-63-1 33-13 54-41 63z" fill="#456F57"/>
+    <path d="M58 213h78l-12 31H70z" fill="#E8D9BB"/><path d="M63 213h68" stroke="#FFF4D6" stroke-width="4"/>
+    <path d="M90 240h76c2 19-4 31-12 43H99c-8-13-11-26-9-43z" fill="#A45E4E"/>
+    <path d="M262 172l32-121c48 7 96 8 143-2l20 123z" fill="#143F42"/>
+    <path d="M285 168l18-105c42 6 84 6 124-1l15 106z" fill="url(#paper)"/>
+    <path d="M309 83c37 4 73 4 109 0M306 94c30 4 60 4 90 1M303 106c38 4 76 4 114 0M300 119c25 3 50 4 75 3M297 132c36 4 75 4 111 0" stroke="#B9A991" stroke-width="1.5" opacity=".6"/>
+    <path d="M272 172c-4-16 5-24 20-24h152c16 0 25 8 25 24v29H272z" fill="#1C4848"/>
+    <path d="M263 179c-21 8-35 31-40 59l-13 28c-3 9 6 16 17 16h298c11 0 20-7 17-16l-12-28c-5-28-19-51-40-59z" fill="url(#machine)"/>
+    <path d="M270 184c17-8 191-8 209 0" fill="none" stroke="#5F9590" stroke-width="3" opacity=".62"/>
+    <path d="M264 201c52 10 169 11 221 0l28 54H239z" fill="#194846"/>
+    <path d="M276 206c48 6 150 6 196 0" stroke="#6BA29B" stroke-width="3" opacity=".5"/>
+    <path d="M262 258h221l13 14H247z" fill="#163A3E"/>
+    <g fill="#E9DAC1" stroke="#153C3D" stroke-width="2">
+      <ellipse cx="270" cy="223" rx="12" ry="7"/><ellipse cx="299" cy="225" rx="12" ry="7"/><ellipse cx="328" cy="226" rx="12" ry="7"/><ellipse cx="357" cy="226" rx="12" ry="7"/><ellipse cx="386" cy="226" rx="12" ry="7"/><ellipse cx="415" cy="225" rx="12" ry="7"/><ellipse cx="444" cy="223" rx="12" ry="7"/>
+      <ellipse cx="259" cy="242" rx="12" ry="7"/><ellipse cx="289" cy="244" rx="12" ry="7"/><ellipse cx="319" cy="245" rx="12" ry="7"/><ellipse cx="349" cy="245" rx="12" ry="7"/><ellipse cx="379" cy="245" rx="12" ry="7"/><ellipse cx="409" cy="244" rx="12" ry="7"/><ellipse cx="439" cy="242" rx="12" ry="7"/><ellipse cx="469" cy="240" rx="12" ry="7"/>
+    </g>
+    <rect x="316" y="258" width="117" height="7" rx="3.5" fill="#D5C4A8"/>
+    <circle cx="237" cy="183" r="12" fill="#133E42" stroke="#6FA19B" stroke-width="3"/><circle cx="502" cy="183" r="12" fill="#133E42" stroke="#6FA19B" stroke-width="3"/>
+    <path d="M558 220h89l-9 23h-70z" fill="#F7EAD7"/><path d="M572 243h69l-10 16h-48z" fill="#F2D9B9"/><path d="M642 225c24-3 24 26-2 25" fill="none" stroke="#F7EAD7" stroke-width="7"/>
+    <ellipse cx="602" cy="262" rx="59" ry="7" fill="#623A36" opacity=".25"/>
+    <path d="M549 78l24-53 42 20-22 49z" fill="#EAD8B9" opacity=".8" transform="rotate(9 580 60)"/>
+    <path d="M623 52l30-40 36 34-29 37z" fill="#B87059" opacity=".6" transform="rotate(-6 650 45)"/>
+    <rect width="720" height="320" filter="url(#grain)" opacity=".65"/>
+  </g>
+</svg>
