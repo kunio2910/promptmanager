@@ -31,12 +31,13 @@ type Props = {
   initial: PromptRecord;
   topics: string[];
   settings: BuilderSettings;
+  destination: "library" | "samples";
   busy: boolean;
   onSave: (prompt: PromptRecord) => void;
   onCancel: () => void;
 };
 
-export default function PromptEditor({ initial, topics, settings, busy, onSave, onCancel }: Props) {
+export default function PromptEditor({ initial, topics, settings, destination, busy, onSave, onCancel }: Props) {
   const [draft, setDraft] = useState(initial);
   const [tagText, setTagText] = useState(initial.tags.join(", "));
   const [category, setCategory] = useState<ImageCategory>(initial.category || "character");
@@ -54,7 +55,9 @@ export default function PromptEditor({ initial, topics, settings, busy, onSave, 
   useEffect(() => {
     if (draft === initial) return;
     const storeDraft = () => {
-      if (!setPreference("draft", JSON.stringify(draft))) setError("Không thể lưu nháp. Hãy lưu prompt trước khi rời trang.");
+      if (!setPreference("draft", JSON.stringify({ ...draft, draftDestination: destination }))) {
+        setError("Không thể lưu nháp. Hãy lưu prompt trước khi rời trang.");
+      }
     };
     const handle = window.setTimeout(storeDraft, 250);
     window.addEventListener("pagehide", storeDraft);
@@ -62,7 +65,7 @@ export default function PromptEditor({ initial, topics, settings, busy, onSave, 
       window.clearTimeout(handle);
       window.removeEventListener("pagehide", storeDraft);
     };
-  }, [draft, initial]);
+  }, [draft, destination, initial]);
 
   const upload = async (file: File) => {
     setUploading(true);

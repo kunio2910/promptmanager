@@ -88,8 +88,11 @@ export function DataTools({ library, onApply, onEdit, onBusy, busy, readError }:
       }
       const archive = parseArchive(data);
       const merged = mergePrompts(prompts, archive.prompts);
-      onApply({ ...library, prompts: merged, topics: uniqueNames([...topics, ...archive.topics]), unsynced: true },
-        `Đã thêm ${merged.length - prompts.length} prompt vào thư viện.`);
+      const mergedSamples = mergePrompts(library.samplePrompts, archive.samplePrompts);
+      onApply({ ...library, prompts: merged, topics: uniqueNames([...topics, ...archive.topics]),
+        samplePrompts: mergedSamples, sampleTopics: uniqueNames([...library.sampleTopics, ...archive.sampleTopics]),
+        unsynced: merged.length > prompts.length ? true : library.unsynced },
+        `Đã thêm ${merged.length - prompts.length} prompt vào thư viện và ${mergedSamples.length - library.samplePrompts.length} prompt mẫu.`);
     } catch { setError("Tệp không hợp lệ. Hãy chọn tệp JSON của prompt, thư viện hoặc trình tạo ảnh."); }
     finally { onBusy(false); }
   };
@@ -118,9 +121,10 @@ export function DataTools({ library, onApply, onEdit, onBusy, busy, readError }:
   return <div className="modal-body stack data-tools">
     <section>
       <h3>Thư viện trên thiết bị</h3>
-      <p>Xuất prompt, ảnh, chủ đề, nhãn và ghi chú để sao lưu. Nhập tệp sẽ thêm các mục mới và giữ lại prompt hiện có.</p>
+      <p>Xuất prompt, ảnh, chủ đề và kho mẫu để sao lưu. Nhập tệp sẽ thêm các mục mới và giữ lại prompt hiện có.</p>
       <div className="action-row">
-        <button className="btn" disabled={busy} onClick={() => downloadJson({ prompts, topics }, "thu-vien-prompt")}><Download />Xuất thư viện</button>
+      <button className="btn" disabled={busy} onClick={() => downloadJson({ prompts, topics,
+        samplePrompts: library.samplePrompts, sampleTopics: library.sampleTopics }, "thu-vien-prompt")}><Download />Xuất thư viện</button>
         <button className="btn" disabled={busy} onClick={() => picker.current?.click()}><FileUp />Nhập JSON</button>
         <input type="file" ref={picker} accept=".json,application/json" hidden onChange={event => {
           const file = event.target.files?.[0];

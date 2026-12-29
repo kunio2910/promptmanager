@@ -18,7 +18,8 @@ import {
 
 type View = "library" | "favorites" | "templates";
 type Panel =
-  | { type: "edit" | "detail"; prompt: PromptRecord }
+  | { type: "edit"; prompt: PromptRecord; destination: "library" | "samples" }
+  | { type: "detail"; prompt: PromptRecord; sample: boolean }
   | { type: "topic"; topic: string }
   | { type: "settings" | "data" };
 const pages = [
@@ -27,10 +28,14 @@ const pages = [
   { key: "templates", name: "Kho mẫu", icon: BookOpen },
 ] as const;
 
-function restoreDraft(): PromptRecord | null {
+function restoreDraft(): { prompt: PromptRecord; destination: "library" | "samples" } | null {
   try {
     const draft = JSON.parse(getPreference("draft") || "null");
-    if (draft && typeof draft.description === "string" && Array.isArray(draft.tags) && draft.data) return draft;
+    if (draft && typeof draft.description === "string" && Array.isArray(draft.tags) && draft.data) {
+      const { draftDestination, ...prompt } = draft;
+      return { prompt: { ...prompt, negativePrompt: typeof prompt.negativePrompt === "string" ? prompt.negativePrompt : "" },
+        destination: draftDestination === "samples" ? "samples" : "library" };
+    }
   } catch { /* Ignore an incomplete draft. */ }
   return null;
 }
@@ -77,7 +82,7 @@ export default function PromptManagerClient() {
       setList(getPreference("layout") === "list");
       setDark(getPreference("theme") === "dark");
       const draft = restoreDraft();
-      if (draft) setPanel({ type: "edit", prompt: draft });
+      if (draft) setPanel({ type: "edit", prompt: draft.prompt, destination: draft.destination });
       if (!saved.prompts.length && !saved.topics.length) setView("templates");
       setReady(true);
       // Previous versions stored custom image settings only on Sheets.
@@ -144,9 +149,13 @@ export default function PromptManagerClient() {
   const { prompts } = library;
   const favorites = prompts.filter(p => p.favorite);
   const samples = view === "templates";
-  const source = samples ? templates : view === "favorites" ? favorites : prompts;
-  const topics = uniqueNames([...library.topics, ...prompts.map(p => p.topic)]);
-  const topicNames = samples ? uniqueNames(templates.map(p => p.topic)) : topics;
+  const personalTopics = uniqueNames([...library.topics, ...prompts.map(p => p.topic)]);
+  const topicNames = samples
+    ? uniqueNames([...templates.map(p => p.topic), ...library.sampleTopics, ...library.samplePrompts.map(p => p.topic)])
+    : personalTopics;
+  const topics = samples ? topicNames : personalTopics;
+  const source = samples ? [...templates, ...library.samplePrompts] : view === "favorites" ? favorites : prompts;
+  const builtInTopicKeys = new Set(templates.map(p => topicKey(p.topic)));
   const counts = new Map<string, number>();
   for (const item of source) {
     const key = topicKey(item.topic);
@@ -166,7 +175,7 @@ export default function PromptManagerClient() {
     setMenu(false);
     window.scrollTo(0, 0);
   };
-  const create = () => showPanel({ type: "edit", prompt: blankPrompt(samples ? "" : topic || "") });
+  const create = () => showPanel({ type: "edit", prompt: blankPrompt(topic || ""), destination: samples ? "samples" : "library" });
   const save = async (draft: PromptRecord) => {
     const now = new Date().toISOString();
     const existing = prompts.find(p => p.id === draft.id);
@@ -182,9 +191,28 @@ export default function PromptManagerClient() {
     }
   };
 
+  const saveSample = async (draft: PromptRecord) => {
+    const now = new Date().toISOString();
+    const existing = library.samplePrompts.find(p => p.id === draft.id);
+    const topicName = topicNames.find(value => topicKey(value) === topicKey(draft.topic)) || draft.topic.trim();
+    const saved = { ...draft, topic: topicName, id: existing?.id || nextId(library.samplePrompts),
+      created: existing?.created || now, updated: now };
+    const samplePrompts = existing
+      ? library.samplePrompts.map(p => p.id === existing.id ? saved : p)
+      : [saved, ...library.samplePrompts];
+    const sampleTopics = saved.topic ? uniqueNames([...library.sampleTopics, saved.topic]) : library.sampleTopics;
+    if (await persist({ ...library, samplePrompts, sampleTopics }, existing ? "Đã cập nhật prompt mẫu" : "Đã thêm prompt vào kho mẫu")) {
+      setPreference("draft", null);
+      showPanel(null);
+      navigate("templates", saved.topic || null);
+    }
+  };
+
   const actions: Actions = {
-    open: prompt => showPanel({ type: "detail", prompt }),
-    edit: prompt => showPanel({ type: "edit", prompt: prompt.id < 0 ? { ...prompt, id: 0 } : prompt }),
+    open: prompt => showPanel({ type: "detail", prompt, sample: samples }),
+    edit: prompt => showPanel({ type: "edit", prompt: prompt.id < 0 ? { ...prompt, id: 0 } : prompt, destination: "library" }),
+    editSample: prompt => showPanel({ type: "edit", prompt, destination: "samples" }),
+    saveToLibrary: prompt => showPanel({ type: "edit", prompt: { ...prompt, id: 0 }, destination: "library" }),
     favorite: async prompt => {
       const next = prompts.map(p => p.id === prompt.id ? { ...p, favorite: !p.favorite } : p);
       await persist({ ...library, prompts: next, unsynced: true }, prompt.favorite ? "Đã bỏ yêu thích" : "Đã thêm vào yêu thích");
@@ -195,6 +223,13 @@ export default function PromptManagerClient() {
       if (await persist({ ...library, prompts: next, unsynced: true }, "Đã xóa prompt")) {
         showPanel(null);
         if (!next.some(p => p.topic === topic)) setTopic(null);
+      }
+    },
+    removeSample: async prompt => {
+      const samplePrompts = library.samplePrompts.filter(p => p.id !== prompt.id);
+      if (await persist({ ...library, samplePrompts }, "Đã xóa prompt mẫu")) {
+        showPanel(null);
+        if (![...templates, ...samplePrompts].some(p => topicKey(p.topic) === topicKey(topic || ""))) setTopic(null);
       }
     },
     filterTag: value => { showPanel(null); setTag(value); setQuery(""); },
@@ -212,6 +247,17 @@ export default function PromptManagerClient() {
   };
 
   const saveTopic = async (previous: string, name: string) => {
+    if (samples) {
+      const sampleTopics = uniqueNames([...library.sampleTopics.filter(t => topicKey(t) !== topicKey(previous)), name]);
+      const samplePrompts = previous ? library.samplePrompts.map(p =>
+        topicKey(p.topic) === topicKey(previous) ? { ...p, topic: name } : p) : library.samplePrompts;
+      if (await persist({ ...library, sampleTopics, samplePrompts },
+        !previous ? "Đã tạo chủ đề mẫu" : name ? "Đã cập nhật chủ đề mẫu" : "Đã xóa chủ đề mẫu và giữ lại prompt")) {
+        navigate("templates", name || null);
+        showPanel(null);
+      }
+      return;
+    }
     const nextTopics = uniqueNames([...topics.filter(t => t !== previous), name]);
     const moved = previous ? prompts.map(p => topicKey(p.topic) === topicKey(previous) ? { ...p, topic: name } : p) : prompts;
     if (await persist({ ...library, topics: nextTopics, prompts: moved, unsynced: true },
@@ -240,11 +286,14 @@ export default function PromptManagerClient() {
   }, [menu, panel]);
 
   const heading = pages.find(page => page.key === view)!.name;
-  const title = panel?.type === "topic" ? panel.topic ? "Quản lý chủ đề" : "Tạo chủ đề"
+  const title = panel?.type === "topic" ? panel.topic ? samples ? "Quản lý chủ đề mẫu" : "Quản lý chủ đề" : samples ? "Tạo chủ đề mẫu" : "Tạo chủ đề"
     : panel?.type === "data" ? "Dữ liệu và đồng bộ"
     : panel?.type === "settings" ? "Cài đặt hình ảnh"
-    : panel?.type === "detail" ? panel.prompt.title : panel?.type === "edit" && panel.prompt.id ? "Chỉnh sửa prompt" : "Tạo prompt";
-  const countsByView = { library: prompts.length, favorites: favorites.length, templates: templates.length };
+    : panel?.type === "detail" ? panel.prompt.title : panel?.type === "edit"
+      ? panel.destination === "samples" ? panel.prompt.id ? "Chỉnh sửa prompt mẫu" : "Thêm prompt mẫu"
+        : panel.prompt.id ? "Chỉnh sửa prompt" : "Tạo prompt"
+      : "Tạo prompt";
+  const countsByView = { library: prompts.length, favorites: favorites.length, templates: source.length };
   if (!ready) return <div className="loading" role="status">{readError ?
     <>Không thể mở dữ liệu trong trình duyệt. Hãy kiểm tra quyền lưu trữ.<button className="btn" onClick={() => window.location.reload()}>Thử lại</button></> : "Đang mở thư viện…"}</div>;
 
@@ -269,7 +318,8 @@ export default function PromptManagerClient() {
       </nav>
       <div className="side-section">
         <h2>{samples ? "Chủ đề mẫu" : "Chủ đề"}</h2>
-        <button className="icon-btn" title="Tạo chủ đề" aria-label="Tạo chủ đề" onClick={() => showPanel({ type: "topic", topic: "" })}><Plus /></button>
+        <button className="icon-btn" title={samples ? "Tạo chủ đề mẫu" : "Tạo chủ đề"}
+          aria-label={samples ? "Tạo chủ đề mẫu" : "Tạo chủ đề"} onClick={() => showPanel({ type: "topic", topic: "" })}><Plus /></button>
       </div>
       <nav className="topics" aria-label="Chủ đề">
         {[...topicNames, ...(counts.has("") ? [""] : [])].map(name =>
@@ -278,7 +328,7 @@ export default function PromptManagerClient() {
               <Folder style={{ color: topicColor(name || noTopic) }} fill="currentColor" fillOpacity=".2" />
               <span>{name || noTopic}</span><small>{counts.get(topicKey(name)) || 0}</small>
             </button>
-            {!samples && !!name && <button className="icon-btn edit-topic" title="Quản lý chủ đề" aria-label={`Quản lý chủ đề ${name}`}
+            {!!name && (!samples || !builtInTopicKeys.has(topicKey(name))) && <button className="icon-btn edit-topic" title="Quản lý chủ đề" aria-label={`Quản lý chủ đề ${name}`}
               onClick={() => showPanel({ type: "topic", topic: name })}><Pencil /></button>}
           </div>)}
       </nav>
@@ -297,7 +347,7 @@ export default function PromptManagerClient() {
       <header className="page-head">
         <button ref={menuButton} className="icon-btn menu-btn" aria-label="Mở menu" aria-controls="sidebar" aria-expanded={menu} onClick={() => setMenu(true)}><Menu /></button>
         <h1>{heading}</h1>
-        <button className="btn primary" onClick={create}><Plus /><span>Tạo prompt</span></button>
+        <button className="btn primary" onClick={create}><Plus /><span>{samples ? "Thêm prompt mẫu" : "Tạo prompt"}</span></button>
       </header>
       <div className="toolbar">
         <div className="search">
@@ -325,15 +375,15 @@ export default function PromptManagerClient() {
         {tag && <button className="chip" onClick={() => setTag("")}>#{tag}<X /></button>}
         <span role="status">{visible.length} kết quả</span>
       </div>}
-      <PromptLibraryView prompts={visible} list={list} actions={actions} favorites={view === "favorites"}
-        emptyTopic={view === "library" && !!topic && !counts.has(topicKey(topic))}
+      <PromptLibraryView prompts={visible} list={list} actions={actions} favorites={view === "favorites"} sampleView={samples}
+        emptyTopic={(view === "library" || samples) && !!topic && !counts.has(topicKey(topic))}
         filtered={filtered} onCreate={create} clear={() => navigate(filtered ? view : "library")} />
     </main>
     {panel && <Modal key={panel.type} title={title} small={panel.type === "topic" || panel.type === "data"} onClose={close}>
       {error && <div className="form-error" role="alert">{error}</div>}
-      {panel.type === "edit" && <PromptEditor key={panel.prompt.id} initial={panel.prompt} topics={topics} settings={library.settings}
-        busy={busy} onCancel={close} onSave={save} />}
-      {panel.type === "detail" && <PromptDetail item={panel.prompt} actions={actions} />}
+      {panel.type === "edit" && <PromptEditor key={`${panel.destination}-${panel.prompt.id}`} initial={panel.prompt} topics={topics} settings={library.settings}
+        destination={panel.destination} busy={busy} onCancel={close} onSave={panel.destination === "samples" ? saveSample : save} />}
+      {panel.type === "detail" && <PromptDetail item={panel.prompt} actions={actions} sample={panel.sample} />}
       {panel.type === "topic" && <TopicEditor topics={topics} initial={panel.topic} onSave={name => saveTopic(panel.topic, name)} />}
       {panel.type === "data" && <DataTools library={library} busy={busy || syncing} onBusy={setSyncing} readError={readError}
         onApply={async (next, message) => {

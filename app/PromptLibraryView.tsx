@@ -11,6 +11,9 @@ export type Actions = {
   favorite: (prompt: PromptRecord) => void;
   duplicate: (prompt: PromptRecord) => void;
   remove: (prompt: PromptRecord) => void;
+  removeSample: (prompt: PromptRecord) => void;
+  editSample: (prompt: PromptRecord) => void;
+  saveToLibrary: (prompt: PromptRecord) => void;
   filterTag: (tag: string) => void;
   copy: (text: string) => Promise<boolean>;
 };
@@ -24,6 +27,7 @@ type Props = {
   actions: Actions;
   favorites: boolean;
   emptyTopic: boolean;
+  sampleView: boolean;
 };
 
 export function topicColor(topic: string) {
@@ -39,14 +43,14 @@ function TagList({ tags, filterTag, limit }: { tags: string[]; filterTag: Action
   )}</div>;
 }
 
-function PromptCard({ item, actions }: { item: PromptRecord; actions: Actions }) {
-  const sample = item.id < 0;
+function PromptCard({ item, actions, sampleView }: { item: PromptRecord; actions: Actions; sampleView: boolean }) {
+  const builtInSample = item.id < 0;
   const heart = item.favorite;
   const topic = item.topic || noTopic;
   const body = item.description.trim();
   const preview = item.notes || (item.title === promptTitle(body) && !item.title.endsWith("…")
     ? body.slice(item.title.length).trimStart() : body);
-  const saveLabel = sample ? "Lưu vào thư viện" : heart ? "Bỏ yêu thích" : "Yêu thích";
+  const saveLabel = sampleView ? "Lưu vào thư viện" : heart ? "Bỏ yêu thích" : "Yêu thích";
   return <article className={`prompt-card${item.imageUrl ? " with-cover" : ""}`}>
     {item.imageUrl && <div className="card-cover"><Cover src={item.imageUrl} title={item.title} /></div>}
     <div className="card-main">
@@ -54,26 +58,29 @@ function PromptCard({ item, actions }: { item: PromptRecord; actions: Actions })
       <h2><button onClick={() => actions.open(item)}>{item.title}</button></h2>
       {preview && <p>{preview}</p>}
     </div>
-    <button className={`icon-btn card-mark${heart ? " favorite" : ""}`} title={saveLabel}
-      aria-label={`${saveLabel} · ${item.title}`} aria-pressed={sample ? undefined : heart}
-      onClick={() => sample ? actions.edit(item) : actions.favorite(item)}>
-      {sample ? <BookmarkPlus /> : <Heart fill={heart ? "currentColor" : "none"} />}
+    <button className={`icon-btn card-mark${heart && !sampleView ? " favorite" : ""}`} title={saveLabel}
+      aria-label={`${saveLabel} · ${item.title}`} aria-pressed={sampleView ? undefined : heart}
+      onClick={() => sampleView ? actions.saveToLibrary(item) : actions.favorite(item)}>
+      {sampleView ? <BookmarkPlus /> : <Heart fill={heart ? "currentColor" : "none"} />}
     </button>
     <div className="card-bottom">
       <TagList tags={item.tags} filterTag={actions.filterTag} limit={2} />
       <div className="card-actions">
-        {!sample && <button className="icon-btn" title="Chỉnh sửa" aria-label={`Chỉnh sửa ${item.title}`} onClick={() => actions.edit(item)}><Pencil /></button>}
+        {sampleView && !builtInSample && <button className="icon-btn" title="Chỉnh sửa prompt mẫu" aria-label={`Chỉnh sửa prompt mẫu ${item.title}`} onClick={() => actions.editSample(item)}><Pencil /></button>}
+        {!sampleView && <button className="icon-btn" title="Chỉnh sửa" aria-label={`Chỉnh sửa ${item.title}`} onClick={() => actions.edit(item)}><Pencil /></button>}
         <button className="icon-btn" title="Sao chép nguyên văn" aria-label={`Sao chép ${item.title}`} disabled={!item.description} onClick={() => actions.copy(item.description)}><Copy /></button>
-        {!sample && <button className="icon-btn delete-prompt" title="Xóa prompt" aria-label={`Xóa ${item.title}`}
+        {(!sampleView || !builtInSample) && <button className="icon-btn delete-prompt" title={sampleView ? "Xóa prompt mẫu" : "Xóa prompt"} aria-label={`${sampleView ? "Xóa prompt mẫu" : "Xóa"} ${item.title}`}
           onClick={() => {
-            if (window.confirm(`Xóa prompt “${item.title}” khỏi thư viện?`)) actions.remove(item);
+            if (window.confirm(`Xóa prompt “${item.title}” khỏi ${sampleView ? "kho mẫu" : "thư viện"}?`)) {
+              (sampleView ? actions.removeSample : actions.remove)(item);
+            }
           }}><Trash2 /></button>}
       </div>
     </div>
   </article>;
 }
 
-export default function PromptLibraryView({ prompts, list, filtered, clear, onCreate, actions, favorites, emptyTopic }: Props) {
+export default function PromptLibraryView({ prompts, list, filtered, clear, onCreate, actions, favorites, emptyTopic, sampleView }: Props) {
   if (emptyTopic) return <div className="empty">
     <BookmarkPlus />
     <h2>Chủ đề này chưa có prompt</h2>
@@ -88,16 +95,16 @@ export default function PromptLibraryView({ prompts, list, filtered, clear, onCr
       <button className="btn" onClick={onCreate}>Tạo prompt <ArrowRight /></button>}
   </div>;
   return <section className={list ? "results list" : "results grid"} aria-label="Danh sách prompt">
-    {prompts.map(item => <PromptCard item={item} key={item.id} actions={actions} />)}
+    {prompts.map(item => <PromptCard item={item} key={`${sampleView ? "sample" : "prompt"}-${item.id}`} actions={actions} sampleView={sampleView} />)}
   </section>;
 }
 
-export function PromptDetail({ item, actions }: { item: PromptRecord; actions: Actions }) {
+export function PromptDetail({ item, actions, sample = false }: { item: PromptRecord; actions: Actions; sample?: boolean }) {
   const [values, setValues] = useState<Record<string, string>>({});
   const [confirmDelete, setConfirmDelete] = useState(false);
   const keys = variables(item.description);
   const text = substitute(item.description, values);
-  const sample = item.id < 0;
+  const builtInSample = item.id < 0;
   const [copied, setCopied] = useState(false);
   const [negativeCopied, setNegativeCopied] = useState(false);
   return <>
@@ -124,8 +131,8 @@ export function PromptDetail({ item, actions }: { item: PromptRecord; actions: A
         </div>
         <div className="prompt-text">{item.negativePrompt}</div>
       </section>}
-      {!sample && <div className="extra-actions">
-        <button className="inline-action" onClick={() => actions.duplicate(item)}><Files />Nhân bản</button>
+      {(!sample || !builtInSample) && <div className="extra-actions">
+        {!sample && <button className="inline-action" onClick={() => actions.duplicate(item)}><Files />Nhân bản</button>}
         <button className="inline-action" onClick={() => downloadJson(item, "prompt")}><Download />Xuất JSON</button>
         <button className="inline-action danger" onClick={() => setConfirmDelete(true)}><Trash2 />Xóa</button>
       </div>}
@@ -134,9 +141,10 @@ export function PromptDetail({ item, actions }: { item: PromptRecord; actions: A
       {confirmDelete ? <>
         <span>Xóa prompt này?</span>
         <button className="btn" onClick={() => setConfirmDelete(false)}>Hủy</button>
-        <button className="btn destructive" onClick={() => actions.remove(item)}>Xóa prompt</button>
+        <button className="btn destructive" onClick={() => sample ? actions.removeSample(item) : actions.remove(item)}>Xóa prompt</button>
       </> : <>
-        <button className="btn" onClick={() => actions.edit(sample ? { ...item, description: text } : item)}>
+        {sample && !builtInSample && <button className="btn" onClick={() => actions.editSample(item)}><Pencil />Chỉnh sửa mẫu</button>}
+        <button className="btn" onClick={() => sample ? actions.saveToLibrary({ ...item, description: text }) : actions.edit(item)}>
           {sample ? <BookmarkPlus /> : <Pencil />}{sample ? "Lưu vào thư viện" : "Chỉnh sửa"}
         </button>
         <button className="btn primary" disabled={!text} onClick={async () => setCopied(await actions.copy(text))}>

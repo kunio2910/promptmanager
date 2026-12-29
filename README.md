@@ -11,7 +11,7 @@
 
 Dùng `Ctrl+K` hoặc `⌘+K` để tìm kiếm tiếng Việt có hoặc không dấu. Bạn có thể lọc theo chủ đề, nhãn và mục yêu thích, chuyển giữa lưới và danh sách, nhân bản prompt, hoặc xóa trực tiếp từ thẻ. Đổi tên chủ đề thành tên đã có để gộp hai nhóm. Xóa chủ đề sẽ chuyển các prompt sang **Chưa phân loại**.
 
-**Kho mẫu** tách biệt với thư viện cá nhân. Chọn **Lưu vào thư viện** để chỉnh sửa và lưu một bản riêng.
+**Kho mẫu** tách biệt với thư viện cá nhân. Dùng dấu **+** cạnh danh sách chủ đề để thêm chủ đề mẫu, rồi chọn chủ đề đó và nhấn **Tạo prompt** để lưu mẫu vào đúng nhóm. Bạn có thể sửa, xóa prompt mẫu và xuất hoặc nhập danh mục mẫu qua tệp sao lưu JSON. Chọn **Lưu vào thư viện** để tạo bản riêng trong thư viện cá nhân.
 
 ## Sao lưu và đồng bộ
 
@@ -19,7 +19,7 @@ Thư viện được lưu trong trình duyệt trên thiết bị hiện tại (
 
 Trong **Dữ liệu và đồng bộ** có hai cách chuyển dữ liệu.
 
-- **Xuất thư viện** tạo tệp JSON gồm các prompt, chủ đề, nhãn, ghi chú và ảnh hoặc đường dẫn ảnh. **Nhập JSON** gộp thư viện vào dữ liệu hiện có, bỏ qua các mục trùng. Nên xuất tệp trước khi xóa dữ liệu trình duyệt hoặc đổi thiết bị.
+- **Xuất thư viện** tạo tệp JSON gồm các prompt cá nhân, chủ đề, nhãn, ghi chú, ảnh và prompt mẫu tự tạo. **Nhập JSON** gộp các mục vào dữ liệu hiện có, bỏ qua các mục trùng. Nên xuất tệp trước khi xóa dữ liệu trình duyệt hoặc đổi thiết bị.
 - **Google Sheets** dùng bảng tính chung. Với người đã kết nối ở phiên bản cũ, ứng dụng thử khôi phục cài đặt hình ảnh và chỉ tải thư viện khi chưa có prompt hoặc thay đổi cục bộ. Sau khi bạn xác nhận, **Tải từ Sheet** thay thế prompt và cài đặt hình ảnh trên thiết bị. **Lưu lên Sheet** gửi cả ảnh, ghi chú và cài đặt hình ảnh, thay thế dữ liệu trên bảng tính. Hãy sao lưu trước và chỉ gửi nội dung bạn muốn chia sẻ.
 
 ## Phát triển và triển khai

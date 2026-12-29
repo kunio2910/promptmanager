@@ -4,13 +4,15 @@ import { isObject, readPrompt, toSheet, uniqueNames, type PromptRecord } from ".
 export type Library = {
   prompts: PromptRecord[];
   topics: string[];
+  samplePrompts: PromptRecord[];
+  sampleTopics: string[];
   settings: BuilderSettings;
   unsynced: boolean;
   revision: number;
 };
 
 export const emptyLibrary: Library = {
-  prompts: [], topics: [], settings: defaultSettings, unsynced: false, revision: 0,
+  prompts: [], topics: [], samplePrompts: [], sampleTopics: [], settings: defaultSettings, unsynced: false, revision: 0,
 };
 
 export function getPreference(key: string) {
@@ -36,8 +38,16 @@ export function parseArchive(source: unknown) {
     ids.add(prompt.id);
     return prompt;
   });
+  const sampleIds = new Set<number>();
+  const samplePrompts = Array.isArray(payload.samplePrompts) ? payload.samplePrompts.map(item => {
+    const prompt = readPrompt(item);
+    while (sampleIds.has(prompt.id)) prompt.id = prompt.id === Number.MAX_SAFE_INTEGER ? Date.now() : prompt.id + 1;
+    sampleIds.add(prompt.id);
+    return prompt;
+  }) : [];
   const topics = Array.isArray(payload.topics) ? uniqueNames(payload.topics.filter(v => typeof v === "string")) : [];
-  return { prompts, topics };
+  const sampleTopics = Array.isArray(payload.sampleTopics) ? uniqueNames(payload.sampleTopics.filter(v => typeof v === "string")) : [];
+  return { prompts, topics, samplePrompts, sampleTopics };
 }
 
 // Keep the previous localStorage archive intact. Subsequent writes can include many images.
@@ -61,7 +71,14 @@ export async function readLibrary(): Promise<Library> {
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
   });
-  if (saved) return { ...saved, prompts: saved.prompts.map(readPrompt) };
+  if (saved) return {
+    ...emptyLibrary,
+    ...saved,
+    prompts: (saved.prompts || []).map(readPrompt),
+    topics: uniqueNames(saved.topics || []),
+    samplePrompts: (saved.samplePrompts || []).map(readPrompt),
+    sampleTopics: uniqueNames(saved.sampleTopics || []),
+  };
   const legacy = getPreference("prompts");
   return { ...emptyLibrary, ...parseArchive(JSON.parse(legacy || "[]")), unsynced: getPreference("unsynced") === "true" };
 }
