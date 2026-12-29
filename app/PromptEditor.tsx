@@ -108,6 +108,10 @@ export default function PromptEditor({ initial, topics, settings, busy, onSave, 
           onChange={event => update({ description: event.target.value })} />
         <small>Dùng <code>{"{{tên biến}}"}</code> cho phần cần điền mỗi lần sử dụng.</small>
       </label>
+      <label className="input-field">Negative Prompt
+        <textarea rows={3} placeholder="Nhập chi tiết cần loại trừ khỏi kết quả…" value={draft.negativePrompt}
+          onChange={event => update({ negativePrompt: event.target.value })} />
+      </label>
       <label className="input-field">Tên prompt
         <input placeholder={titleFallback || "Để trống để lấy tên từ dòng đầu"} value={draft.title} onChange={event => update({ title: event.target.value })} />
       </label>

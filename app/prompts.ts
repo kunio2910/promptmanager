@@ -4,6 +4,7 @@ export type PromptRecord = {
   id: number;
   title: string;
   description: string;
+  negativePrompt: string;
   topic: string;
   tags: string[];
   notes: string;
@@ -38,7 +39,7 @@ export const uniqueNames = (items: string[]) => {
 export const splitTags = (value: string) => uniqueNames(value.split(/[,;\n]/).map(tag => tag.trim().replace(/^#/, "")));
 
 export function blankPrompt(topic = ""): PromptRecord {
-  return { id: 0, title: "", topic, notes: "", tags: [], description: "", imageUrl: "",
+  return { id: 0, title: "", topic, notes: "", tags: [], description: "", negativePrompt: "", imageUrl: "",
     favorite: false, created: "", updated: "", data: {} };
 }
 
@@ -58,6 +59,7 @@ export function readPrompt(raw: unknown): PromptRecord {
   const data = Object.fromEntries(Object.entries(isObject(raw.data) ? raw.data : {})
     .filter((pair): pair is [string, string] => typeof pair[1] === "string"));
   const description = str(raw.description) || str(raw.prompt) || str(raw.content);
+  const negativePrompt = str(raw.negativePrompt) || str(data.negative_prompt) || str(data.prompt_negative);
   if (!description.trim() && !(str(raw.title) && Object.keys(data).length)) {
     throw Error("Có mục thiếu nội dung prompt. Hãy kiểm tra lại dữ liệu.");
   }
@@ -81,7 +83,7 @@ export function readPrompt(raw: unknown): PromptRecord {
   const record: PromptRecord = {
     id: Number.isSafeInteger(id) && id > 0 ? id : Date.now(),
     title: str(raw.title).trim() || data.prompt_title || promptTitle(description),
-    description, data, category, imageUrl, imageUrls,
+    description, negativePrompt, data, category, imageUrl, imageUrls,
     topic: topic.trim(), notes: str(raw.notes) || data.prompt_notes || "",
     tags: splitTags(tags || data.prompt_tags || ""),
     favorite: raw.favorite === undefined ? data.prompt_favorite === "true" : String(raw.favorite).toLowerCase() === "true",
@@ -90,7 +92,8 @@ export function readPrompt(raw: unknown): PromptRecord {
   };
   // Keep a single source of truth for metadata and the active image in local archives.
   for (const key of ["prompt_title", "prompt_topic", "prompt_notes", "prompt_tags", "prompt_category",
-    "prompt_favorite", "prompt_updated", "image_url", ...categories.map(key => "image_url_" + key)]) delete data[key];
+    "prompt_favorite", "prompt_updated", "image_url", "negative_prompt", "prompt_negative",
+    ...categories.map(key => "image_url_" + key)]) delete data[key];
   return record;
 }
 
@@ -100,7 +103,7 @@ export function toSheet(prompt: PromptRecord) {
   if (prompt.category) imageUrls[prompt.category] = prompt.imageUrl;
   return {
     ...prompt, imageUrls,
-    data: { ...prompt.data, image_url: prompt.imageUrl,
+    data: { ...prompt.data, image_url: prompt.imageUrl, negative_prompt: prompt.negativePrompt,
       ...Object.fromEntries(Object.entries(imageUrls).map(([key, url]) => ["image_url_" + key, url])),
       prompt_title: prompt.title, prompt_topic: prompt.topic,
       prompt_notes: prompt.notes, prompt_tags: prompt.tags.join(", "), prompt_category: prompt.category || "",
@@ -137,7 +140,8 @@ export function mergePrompts(current: PromptRecord[], incoming: PromptRecord[]) 
     if (group.some(p => p.description === entry.description &&
       p.topic === entry.topic && p.notes === entry.notes && p.imageUrl === entry.imageUrl &&
       p.favorite === entry.favorite && p.tags.join(",") === entry.tags.join(",") &&
-      p.category === entry.category && same(p.imageUrls, entry.imageUrls) && same(p.data, entry.data))) continue;
+      p.negativePrompt === entry.negativePrompt && p.category === entry.category &&
+      same(p.imageUrls, entry.imageUrls) && same(p.data, entry.data))) continue;
     let id = entry.id;
     if (ids.has(id)) id = Date.now();
     while (ids.has(id)) id++;
@@ -152,7 +156,7 @@ export function mergePrompts(current: PromptRecord[], incoming: PromptRecord[]) 
 export function matches(prompt: PromptRecord, search: string) {
   if (!search.trim()) return true;
   const terms = searchable(search).split(/\s+/);
-  const text = searchable([prompt.title, prompt.topic || noTopic, prompt.description, prompt.notes,
+  const text = searchable([prompt.title, prompt.topic || noTopic, prompt.description, prompt.negativePrompt, prompt.notes,
     prompt.style, prompt.subject, ...prompt.tags].join(" "));
   return terms.every(term => text.includes(term));
 }

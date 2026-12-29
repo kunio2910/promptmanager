@@ -61,7 +61,7 @@ export async function readLibrary(): Promise<Library> {
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
   });
-  if (saved) return saved;
+  if (saved) return { ...saved, prompts: saved.prompts.map(readPrompt) };
   const legacy = getPreference("prompts");
   return { ...emptyLibrary, ...parseArchive(JSON.parse(legacy || "[]")), unsynced: getPreference("unsynced") === "true" };
 }

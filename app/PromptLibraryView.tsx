@@ -64,6 +64,10 @@ function PromptCard({ item, actions }: { item: PromptRecord; actions: Actions })
       <div className="card-actions">
         {!sample && <button className="icon-btn" title="Chỉnh sửa" aria-label={`Chỉnh sửa ${item.title}`} onClick={() => actions.edit(item)}><Pencil /></button>}
         <button className="icon-btn" title="Sao chép nguyên văn" aria-label={`Sao chép ${item.title}`} disabled={!item.description} onClick={() => actions.copy(item.description)}><Copy /></button>
+        {!sample && <button className="icon-btn delete-prompt" title="Xóa prompt" aria-label={`Xóa ${item.title}`}
+          onClick={() => {
+            if (window.confirm(`Xóa prompt “${item.title}” khỏi thư viện?`)) actions.remove(item);
+          }}><Trash2 /></button>}
       </div>
     </div>
   </article>;
@@ -95,6 +99,7 @@ export function PromptDetail({ item, actions }: { item: PromptRecord; actions: A
   const text = substitute(item.description, values);
   const sample = item.id < 0;
   const [copied, setCopied] = useState(false);
+  const [negativeCopied, setNegativeCopied] = useState(false);
   return <>
     <div className="modal-body stack">
       {item.imageUrl && <div className="detail-cover"><Cover src={item.imageUrl} title={item.title} /></div>}
@@ -111,6 +116,14 @@ export function PromptDetail({ item, actions }: { item: PromptRecord; actions: A
         </label>)}
       </fieldset>}
       <div className="prompt-text">{text || "Prompt này chưa có nội dung."}</div>
+      {item.negativePrompt && <section className="negative-prompt">
+        <div className="negative-prompt-head"><h3>Negative Prompt</h3>
+          <button className="inline-action" onClick={async () => setNegativeCopied(await actions.copy(item.negativePrompt))}>
+            {negativeCopied ? <Check /> : <Copy />}{negativeCopied ? "Đã sao chép" : "Sao chép"}
+          </button>
+        </div>
+        <div className="prompt-text">{item.negativePrompt}</div>
+      </section>}
       {!sample && <div className="extra-actions">
         <button className="inline-action" onClick={() => actions.duplicate(item)}><Files />Nhân bản</button>
         <button className="inline-action" onClick={() => downloadJson(item, "prompt")}><Download />Xuất JSON</button>

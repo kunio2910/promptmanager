@@ -224,6 +224,8 @@ kbd { border: 1px solid var(--line); color: var(--muted); border-radius: 5px; fo
 .card-actions button, .tags button { position: relative; }
 .card-actions .icon-btn { color: var(--fg); }
 .card-actions .icon-btn:hover { background: var(--soft); }
+.card-actions .icon-btn.delete-prompt { color: var(--muted); }
+.card-actions .icon-btn.delete-prompt:hover { color: #c94d41; background: #c94d4114; }
 .tags { display: flex; gap: 6px; flex-wrap: wrap; overflow: hidden; }
 .card-bottom .tags { flex-wrap: nowrap; }
 .tags button {
@@ -302,6 +304,9 @@ fieldset.variables { min-width: 0; border: none; padding: 0; }
 .info-row .card-topic { overflow-wrap: anywhere; }
 .notes { white-space: pre-wrap; color: var(--muted); font-size: 14px; line-height: 1.65; }
 .prompt-text { white-space: pre-wrap; border-radius: 10px; padding: 17px; background: var(--bg); line-height: 1.75; overflow-wrap: anywhere; user-select: text; }
+.negative-prompt { display: grid; gap: 9px; }
+.negative-prompt-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.negative-prompt-head h3 { font-size: 14px; font-weight: 620; }
 .extra-actions { gap: 21px; }
 .extra-actions .danger { margin-left: auto; }
 .data-tools h3 { font-size: 16px; letter-spacing: -.25px; margin-bottom: 6px; }

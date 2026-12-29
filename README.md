@@ -6,9 +6,10 @@
 
 1. Chọn **Tạo prompt**, dán nội dung rồi nhấn **Lưu prompt** hoặc `Ctrl+Enter` (`⌘+Enter` trên Mac). Nếu bỏ trống tên, ứng dụng lấy dòng đầu làm tên.
 2. Có thể thêm chủ đề mới, nhãn cách nhau bằng dấu phẩy, ghi chú và ảnh minh họa từ URL hoặc thiết bị (JPG, PNG, WebP). Bạn cũng có thể dán ảnh bằng `Ctrl+V` hoặc `⌘+V`. **Trình tạo prompt hình ảnh** là tùy chọn.
-3. Để dùng lại cùng một mẫu, thử viết `Giải thích {{khái niệm}} cho {{đối tượng}}`. Mở prompt, điền các ô rồi chọn **Sao chép**. Bản gốc vẫn giữ các biến.
+3. Ô **Negative Prompt** lưu riêng các chi tiết cần loại trừ khỏi kết quả. Mở prompt để xem hoặc sao chép riêng phần này.
+4. Để dùng lại cùng một mẫu, thử viết `Giải thích {{khái niệm}} cho {{đối tượng}}`. Mở prompt, điền các ô rồi chọn **Sao chép**. Bản gốc vẫn giữ các biến.
 
-Dùng `Ctrl+K` hoặc `⌘+K` để tìm kiếm tiếng Việt có hoặc không dấu. Bạn có thể lọc theo chủ đề, nhãn và mục yêu thích, chuyển giữa lưới và danh sách, hoặc nhân bản prompt. Đổi tên chủ đề thành tên đã có để gộp hai nhóm. Xóa chủ đề sẽ chuyển các prompt sang **Chưa phân loại**.
+Dùng `Ctrl+K` hoặc `⌘+K` để tìm kiếm tiếng Việt có hoặc không dấu. Bạn có thể lọc theo chủ đề, nhãn và mục yêu thích, chuyển giữa lưới và danh sách, nhân bản prompt, hoặc xóa trực tiếp từ thẻ. Đổi tên chủ đề thành tên đã có để gộp hai nhóm. Xóa chủ đề sẽ chuyển các prompt sang **Chưa phân loại**.
 
 **Kho mẫu** tách biệt với thư viện cá nhân. Chọn **Lưu vào thư viện** để chỉnh sửa và lưu một bản riêng.
 
